@@ -204,6 +204,27 @@ test("all five audience guides agree with the render profiles",async()=>{
   }
 });
 
+test("new stories start on FLUX.2 Klein unless it is missing or the author picks another model",async()=>{
+  const {e,project}=open();
+  e.kleinMissing=[];
+  await e.reloadModels.click();
+  assert.equal(e.artModel.value,"klein");
+  assert.equal(e.renderModel.value,"saved");
+  e.kleinMissing=["flux.safetensors"];
+  await e.reloadModels.click();
+  assert.equal(e.artModel.value,"auto");
+  e.kleinMissing=[];
+  e.artModel.value="checkpoint:ink.safetensors";e.artModel.onchange();
+  await e.reloadModels.click();
+  assert.equal(e.artModel.value,"checkpoint:ink.safetensors");
+  const next=open();
+  next.e.kleinMissing=[];
+  await next.e.reloadModels.click();
+  next.e.enter("The pilot sits.");next.e.toStyle.click();
+  await next.e.build.click();await next.e.add.click();
+  assert.equal(next.project.panels[0].storyModel,"klein");
+});
+
 test("available models refresh, persist on shots and stay separate from art direction",async()=>{
   const {e,project}=open();
   await e.reloadModels.click();

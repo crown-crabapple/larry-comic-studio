@@ -185,7 +185,7 @@
   options("tone", ["Dramatic","Playful","Suspenseful","Warm","Noir"]);
   options("palette", ["Monochrome","Vibrant","Muted","Pastel","Warm","Cool"]);
   let project, origin, recognition;
-  let inventory=null, modelRequest=0, inventoryError="";
+  let inventory=null, modelRequest=0, inventoryError="", modelChosen=false;
   function modelLabel(id){
     if(id==="saved")return "Use each shot’s saved model";
     if(id==="auto")return "Project default"+(inventory?" · "+inventory.default:"");
@@ -211,7 +211,9 @@
       for(const file of inventory.checkpoints)ids.push("checkpoint:"+file);
     }
     for(const id of ["artModel","renderModel"]){
-      const menu=el(id), prev=menu.value, values=id==="renderModel"?["saved",...ids]:ids.slice();
+      // New stories start on FLUX.2 Klein when it is installed, until the author picks a model.
+      const menu=el(id), prev=id==="artModel" && !modelChosen?(kleinReady()?"klein":"auto"):menu.value;
+      const values=id==="renderModel"?["saved",...ids]:ids.slice();
       const stale=prev && !values.includes(prev);
       if(stale)values.push(prev);
       menu.replaceChildren(...values.map(v=>new Option((stale && v===prev?"Unavailable · ":"")+modelLabel(v),v)));
@@ -239,6 +241,7 @@
        || (v.startsWith("checkpoint:") && inventory?.checkpoints.includes(v.slice(11))))return v;
     throw Error("Choose an available render model.");
   }
+  el("artModel").onchange=()=>{modelChosen=true;};
   el("reloadModels").onclick=el("refreshModels").onclick=refreshModels;
   fillModels();
   const fields = dialog.querySelector("fieldset");
@@ -749,7 +752,7 @@
       project = S.project; origin = null; linkedEntry = null;
       resetExchange();
       el("rating").value="PG-13";
-      el("artModel").value="auto";
+      modelChosen=false;
       stage=0; imported=null; built=null; appended=false;
       el("chapterName").value=""; el("format").value="single";
       roster = [];
