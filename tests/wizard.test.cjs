@@ -28,7 +28,7 @@ function open() {
     addEventListener(event,fn) { this["on"+event]=fn; }
     click() { if(!this.disabled)return this.onclick?.(); }
     querySelector(q) { return e[q.replace(/^#/,"")]; }
-    querySelectorAll(q) { return q==="[data-step]"?steps:q==="[data-stage]"?stages:[]; }
+    querySelectorAll(q) { return q==="input:checked"?this.children.flatMap(c=>c.children||[]).filter(c=>c.checked):q==="[data-step]"?steps:q==="[data-stage]"?stages:[]; }
     setAttribute(k,v) { this[k]=v; }
     removeAttribute(k) { delete this[k]; }
     focus() {}
@@ -40,7 +40,7 @@ function open() {
   const S={project,mode:"page",bank:{characters:[]}};
   const CS={S,save(){},async reloadBank(){},async api(path){
     assert.equal(path,"/comic/api/story_models");
-    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[],kleinMissing:e.kleinMissing,workflows:e.workflows};
+    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[],kleinMissing:e.kleinMissing,workflows:e.workflows,cast:e.assets};
   }};
   const CSPages={
     storyPage(rows,rtl,name){if(name!=="Preview")(e.rows??=[]).push(...rows);return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
@@ -280,4 +280,17 @@ test("workflows saved in ComfyUI can be chosen, and broken ones say why",async()
   e.artModel.value="workflow:My style";e.artModel.onchange();
   await e.build.click();await e.add.click();
   assert.equal(project.panels[0].storyModel,"workflow:My style");
+});
+test("uploaded assets can be added, and the reference limit follows the model",async()=>{
+  const {e,project}=open();
+  e.kleinMissing=[];e.localPic.files=[];
+  e.assets=["Mara","Flask","Coat","Bay"].map((name,i)=>({name,id:name.toLowerCase(),kind:["character","item","clothing","location"][i]}));
+  await e.reloadModels.click();
+  for(const a of e.assets){e.bankPerson.value="asset/"+a.kind+"/"+a.id;await e.addPerson.click();}
+  e.enter("Mara lifts the flask, puts on the coat and leaves the bay.");e.toStyle.click();
+  await e.build.click();
+  e.artModel.value="qwen";e.artModel.onchange();await e.add.click();
+  assert.equal(project.panels.length,0);
+  e.artModel.value="klein";e.artModel.onchange();await e.add.click();
+  assert.deepEqual(Array.from(project.panels[0].storyCast,r=>r.asset),["mara","flask","coat","bay"]);
 });

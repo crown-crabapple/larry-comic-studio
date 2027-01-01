@@ -128,3 +128,8 @@ test("redrawing one shot keeps its earlier picture hidden and leaves other shots
   }
   assert.equal(panels[2].layers.length,1);
 });
+test("objects need their full name in the shot; people can go by first name",()=>{
+  const people=[{name:"Mara Voss",kind:"character",asset:"mara"},{name:"Black coat",kind:"clothing",asset:"coat"}];
+  assert.deepEqual(Array.from(match("Mara waits by a black door.",people),p=>p.name),["Mara Voss"]);
+  assert.deepEqual(Array.from(match("Mara wears the black coat.",people),p=>p.name),["Mara Voss","Black coat"]);
+});

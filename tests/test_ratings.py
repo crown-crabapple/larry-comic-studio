@@ -35,8 +35,8 @@ bank = MagicMock()
 bank.project = {"prompt": {"quality_pos": "quality", "quality_neg": "blur"}}
 bank.assemble_location.return_value = {"plate": None}
 bank.location_ids.return_value = ["loc"]
-recipe = extract(recipes, {"_story_rating", "panel_background", "story_cast", "story_canvas", "story_models", "story_klein", "_klein_missing", "story_people"},
-                 _workflows=lambda: SimpleNamespace(saved=lambda: []), Bank=lambda _: bank, BANK_ROOT="", KLEIN=klein, _story_image=lambda ref, b: "example")
+recipe = extract(recipes, {"_story_rating", "panel_background", "story_cast", "story_canvas", "story_models", "story_klein", "_klein_graph", "_klein_missing", "story_people", "_story_refs"},
+                 _story_cast_list=lambda: [], _workflows=lambda: SimpleNamespace(saved=lambda: []), Bank=lambda _: bank, BANK_ROOT="", KLEIN=klein, _story_image=lambda ref, b: "example")
 image = MagicMock()
 image.open.return_value.__enter__.return_value.size = (512, 512)
 modules = {"creator": SimpleNamespace(route_assets=lambda graph: graph),
@@ -73,7 +73,7 @@ with patch.dict(sys.modules, modules):
     modules["qwen_edit"].edit_graph = edit["edit_graph"]
     modules["qwen_edit"].QWEN = dict(unet_gguf="edit.gguf", clip="clip", vae="vae", lightning={4:"speed"})
     assert recipe.story_models() == {"default":"base", "checkpoints":models["checkpoints"], "missing":[],
-                                     "kleinMissing":[name for _, name in klein], "workflows":[]}
+                                     "kleinMissing":[name for _, name in klein], "workflows":[], "cast":[]}
     try:
         recipe.story_klein("loc", "city")
     except ValueError as exc:
@@ -113,7 +113,7 @@ with patch.dict(sys.modules, modules):
     assert two["guider"]["inputs"]["positive"] == ["pos1", 0] and two["pos1"]["inputs"]["conditioning"] == ["pos0", 0]
     for graph in (plain, two):                          # every link points at a node in the graph
         assert all(v[0] in graph for n in graph.values() for v in n["inputs"].values() if isinstance(v, list))
-    for bad in (dict(location="other"), dict(location="loc", references=[{"name": "x"}] * 3),
+    for bad in (dict(location="other"), dict(location="loc", references=[{"name": "x"}] * 5),
                 dict(location="loc", rating="typo")):
         try:
             recipe.story_klein(prompt="city", **bad)

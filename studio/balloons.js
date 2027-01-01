@@ -96,8 +96,7 @@
     }
     return x1 < 0 ? null : { x: x0 / c.width, y: y0 / c.height, w: (x1 + 1 - x0) / c.width, h: (y1 + 1 - y0) / c.height };
   }
-  async function detect(url) {
-    if (found.has(url)) return found.get(url);
+  async function people(url) {
     const q = new URL(url, location.href).searchParams;
     const res = await fetch("/comic/api/recipe/story_people", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ filename: q.get("filename"), subfolder: q.get("subfolder") || "", type: q.get("type") || "output" }) });
@@ -105,9 +104,14 @@
     if (!res.ok) throw Error(recipe.error || "Could not look for people.");
     const done = await window.CSQueue.run(recipe.prompt, { label: "Find people", kind: "find people" });
     const boxes = async id => (await Promise.all((done.outputs[id]?.images || []).map(box))).filter(Boolean);
-    const im = await picture(url), people = { pic: { w: im.width, h: im.height }, heads: heads(await boxes("faces"), await boxes("bodies")) };
-    found.set(url, people);
-    return people;
+    const im = await picture(url), [faces, bodies] = [await boxes("faces"), await boxes("bodies")];
+    return { pic: { w: im.width, h: im.height }, faces, bodies };
+  }
+  async function detect(url) {
+    if (found.has(url)) return found.get(url);
+    const { pic, faces, bodies } = await people(url), result = { pic, heads: heads(faces, bodies) };
+    found.set(url, result);
+    return result;
   }
 
   /** The shot itself, without the wizard's style, notes and layout lines. */
@@ -148,5 +152,5 @@
       throw Error("No room for a tail here. Move the balloon away from the face.");
     return people.heads.length;
   }
-  window.CSBalloons = { heads, order, tail, place, outside, onPage, aimPanel, aimOne, speaks, frameOf };
+  window.CSBalloons = { heads, order, tail, place, outside, onPage, aimPanel, aimOne, speaks, frameOf, people };
 })();

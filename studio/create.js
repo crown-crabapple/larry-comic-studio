@@ -181,7 +181,7 @@
         ${kindsBar}
         ${kinds.length > 1 ? `<div class="cr-sub">${kinds.map((k) => `<button data-k="${k}" class="${k === C.kind ? "active" : ""}">${ITEM_LABEL[k]}</button>`).join("")}</div>` : ""}
         <div class="cr-search"><input id="crAQ" placeholder="Search ${sec === "items" ? ITEM_LABEL[C.kind].toLowerCase() : SECTIONS[sec][0].toLowerCase()} by name..." value="${esc(C.aq)}">
-          <button id="crNew" title="New ${one}">+ New</button></div>
+          <button id="crNew" title="New ${one}">+ New</button><button id="crUpload" title="New ${one} from your own pictures">Upload</button></div>
         <div id="crAssetList" class="cr-list"></div>
       </div>
       <div class="cr-col cr-center" id="crCenter"></div>
@@ -214,6 +214,7 @@
     });
     document.querySelectorAll(".cr-doms button").forEach((b) => b.onclick = async () => { C.dom = b.dataset.d; await ensureTree(C.dom); render(); });
     $("crNew").onclick = () => { if (C.dirty && !confirm("Discard the unsaved changes of this draft?")) return; newDraft(); C.rside = true; C.rtab = "details"; render(); };
+    $("crUpload").onclick = () => C.uploadPictures();
     let qt = null;
     $("crQ").oninput = (e) => { C.q = e.target.value; clearTimeout(qt); qt = setTimeout(renderTree, 150); };
     $("crAQ").oninput = (e) => { C.aq = e.target.value; renderAssets(); };
@@ -265,6 +266,14 @@
     if (window.CSCreateNew) window.CSCreateNew.edit({ kind: C.kind, id: D.id, name: D.name,
       img: D.preview ? `/comic/api/asset_file/${C.kind}/${D.id}/refs/${D.preview}` : "" });
   }
+  // Larry Comic Studio, 2027-01-01. Reference pictures the author supplies (references.js).
+  C.uploadPictures = async (asset) => {
+    if (C.dirty) { if (asset) { await saveDraft(); if (C.dirty) return; } else if (!confirm("Discard the unsaved changes of this draft?")) return; else C.dirty = false; }
+    const saved = await window.CSReferences.open(asset || { kind: C.kind });
+    if (!saved) { if (asset && asset.id) await openAsset(asset.kind, asset.id); return; }
+    C.kind = saved.kind; await loadAssets(); await openAsset(saved.kind, saved.id);
+    flash(`Saved the pictures of "${saved.name}". Choose it under Who and what appears in Story to page.`);
+  };
   C.quickEdit = quickEdit; C.editInCreate = editInCreate;
   async function deleteAsset(id) {
     const a = C.assets.find((x) => x.id === id); if (!a) return;

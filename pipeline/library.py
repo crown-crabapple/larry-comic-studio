@@ -220,7 +220,7 @@ def list_assets(kind=None):
             if a:
                 out.append({"kind": k, "id": aid, "name": a.get("name", aid), "lora": a.get("lora"),
                             "preview": a.get("preview"), "updated": a.get("updated"), "base": a.get("base", False),
-                            "slot": a.get("slot"), "training": (a.get("training") or {}).get("status")})
+                            "slot": a.get("slot"), "pictures": len(story_pictures(a)), "training": (a.get("training") or {}).get("status")})
     return out
 
 
@@ -242,7 +242,7 @@ def save_asset(kind, data):
     a.setdefault("created", old.get("created") or time.strftime("%Y-%m-%d %H:%M"))
     a["updated"] = time.strftime("%Y-%m-%d %H:%M")
     for keep in ("lora", "trigger", "preview", "refs", "dataset", "training",    # set by renders/training, not the form
-                 "outfits", "default_outfit", "identity_natural", "detailer_tags", "palette", "imported_from"):  # Library-only fields
+                 "outfits", "default_outfit", "identity_natural", "detailer_tags", "palette", "imported_from", "keep_clothes"):  # Library-only fields
         if keep in old and keep not in a:
             a[keep] = old[keep]
     a.setdefault("trigger", a["id"] if "_" in a["id"] else f"{a['id']}_{kind}")   # unique word, not a real tag
@@ -657,10 +657,52 @@ def attach_ref(kind, aid, src_path, role="preview", seed=None, make_main=False, 
     a.setdefault("refs", []).append({"file": fn, "role": role, "seed": seed, "t": time.strftime("%Y-%m-%d %H:%M"),
                                      **({"label": label} if label else {}),
                                      **({"cam": _cam} if (_cam := _clean_cam(cam)) else {})})
-    if (make_main and role != "pano") or (not a.get("preview") and role not in ("depth", "variant", "pano")):
+    if (make_main and role != "pano") or (not a.get("preview") and role not in ("depth", "variant", "pano", "sheet")):
         a["preview"] = fn
     _ysave(os.path.join(_apath(kind, aid), "asset.yaml"), a, f"# Comic Studio {kind} asset (edited in the Create mode).\n")
     return a
+
+
+# Larry Comic Studio, 2027-01-01. Reference pictures for storyboard shots.
+def story_pictures(a):
+    """The pictures that show a shot what an asset looks like: [(file, "face" | "body" | "picture")]. The main picture
+    wins, then the newest. Whole sheets, depth maps and panoramas are never used: they show several things at once."""
+    refs = [(r["file"], r.get("role") or "picture") for r in reversed(a.get("refs") or [])
+            if r.get("role") not in ("sheet", "depth", "pano")]
+    refs.sort(key=lambda r: r[0] != a.get("preview"))
+    if a.get("kind") not in ("character", "creature"):
+        return [(f, "picture") for f, _ in refs[:1]]
+    face = next((f for f, role in refs if role == "face"), None)
+    body = next((f for f, role in refs if role in ("body", "preview")), None)
+    found = [(f, what) for f, what in ((body, "body"), (face, "face")) if f]
+    return found or [(f, "picture") for f, _ in refs[:1]]
+
+
+def upload_ref(kind, aid, source, role, make_main=False, keep_clothes=None):
+    """Checks a picture the author supplies and adds a clean PNG copy to the asset's refs/."""
+    import tempfile
+    from PIL import Image, ImageOps
+    if role not in ("sheet", "face", "body", "picture"):
+        raise ValueError("unknown picture type")
+    get_asset(kind, aid)
+    try:
+        with Image.open(source, formats=("PNG", "JPEG", "WEBP")) as im:
+            if im.width * im.height > 60_000_000 or min(im.size) < 32:
+                raise ValueError("Use a picture from 32 pixels up to 60 megapixels.")
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+    except (OSError, SyntaxError, Image.DecompressionBombError):
+        raise ValueError("This is not a readable PNG, JPEG or WebP picture.") from None
+    flat = Image.new("RGB", im.size, "white")
+    flat.paste(im, mask=im.getchannel("A"))
+    flat.thumbnail((4096, 4096))
+    fd, tmp = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    try:
+        flat.save(tmp)
+        a = attach_ref(kind, aid, tmp, role, make_main=make_main)
+    finally:
+        os.remove(tmp)
+    return a if keep_clothes is None else update_fields(kind, aid, keep_clothes=bool(keep_clothes))
 
 
 def reorder_refs(kind, aid, files):
@@ -689,7 +731,7 @@ def delete_refs(kind, aid, files):
             shutil.move(p, os.path.join(dst, os.path.basename(f)))
     a["refs"] = [r for r in a.get("refs") or [] if r["file"] not in gone]
     if a.get("preview") in gone:
-        left = [r["file"] for r in a["refs"] if r.get("role") not in ("depth", "variant")] or [r["file"] for r in a["refs"]]
+        left = [r["file"] for r in a["refs"] if r.get("role") not in ("depth", "variant", "sheet")] or [r["file"] for r in a["refs"]]
         a["preview"] = left[-1] if left else None
     _ysave(os.path.join(_apath(kind, aid), "asset.yaml"), a, f"# Comic Studio {kind} asset (edited in the Create mode).\n")
     return a

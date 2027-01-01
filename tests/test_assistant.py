@@ -60,6 +60,7 @@ now[0] += 100
 bridge.expire()
 assert job["state"] == "running" and waiting["state"] == "waiting"      # a long render does not drop what waits behind it
 assert bridge.report({"id": job["id"], "result": {"a": 1}}) and bridge.status(job)["result"] == {"a": 1}
+assert job["params"] == {}
 assert not bridge.report({"id": job["id"], "result": 2}) and not bridge.report({"id": "nope"})
 lost = bridge.take()
 now[0] += 200
@@ -90,6 +91,17 @@ async def tools():
                            ("save_workflow", {"name": "../x", "workflow": {}})):
             assert (await client.call_tool(name, args)).is_error
         assert len(sent) == count
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            good, fake = Path(d, "mara.png"), Path(d, "secret.png")
+            good.write_bytes(b"\x89PNG\r\n\x1a\n123")
+            fake.write_bytes(b"password")
+            for bad in (str(fake), "mara.png", str(Path(d, "notes.txt")), str(Path(d, "gone.png")), r"\\server\share\a.png"):
+                assert (await client.call_tool("add_reference", {"name": "Mara", "kind": "character", "file": bad})).is_error
+            assert len(sent) == count
+            await client.call_tool("add_reference", {"name": "Mara", "kind": "character", "file": str(good), "sheet": True, "keep_clothes": False})
+        params = sent[-1][1]["params"]
+        assert params["type"] == "image/png" and params["sheet"] and params["clothes"] is False and "views" not in params
         mcp.call = lambda path, data=None: {"id": "j2", "state": "error", "error": "Unknown shot."}
         failed = await client.call_tool("redraw_shot", {"shot": "x"})
         assert failed.is_error and "Unknown shot." in failed.content[0].text      # the assistant must see the reason

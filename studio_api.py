@@ -1628,6 +1628,26 @@ async def studio_asset_attach(request):
         return _err(e)
 
 
+# Larry Comic Studio, 2027-01-01.
+@R.post("/comic/api/asset_upload")
+async def studio_asset_upload(request):
+    """The author's own reference picture: form fields kind, id, role, main, keep_clothes, image."""
+    import asyncio
+    try:
+        d = await request.post()
+        image = d.get("image")
+        if not hasattr(image, "file"):
+            raise ValueError("choose a picture")
+        keep = d.get("keep_clothes")
+        a = await asyncio.to_thread(_lib().upload_ref, str(d.get("kind")), str(d.get("id")), image.file, str(d.get("role")),
+                                    d.get("main") == "1", None if keep is None else keep == "1")
+        return web.json_response(a)
+    except KeyError as e:
+        return _err(e, 404)
+    except ValueError as e:
+        return _err(e)
+
+
 @R.post("/comic/api/pano_view")
 async def studio_pano_view(request):
     """{id, file, yaw, pitch, fov, aspect}: cut a view out of a location asset's kept 360 panorama (refs/<file>) ->

@@ -110,16 +110,17 @@
         <label class="grow">Palette<select id="palette"></select></label><label class="grow">Language<select id="language"></select></label></div>
         <div class="line"><strong id="estimate"></strong><small class="grow">Local splitting keeps prose as draft prompts. For finished shots, use AI or write one visual action per panel.</small></div>
       </div>
-      <h3>Who appears?</h3>
+      <h3>Who and what appears?</h3>
       <div class="line"><button id="entries">Load codex</button><select class="grow" id="entry" aria-label="Codex entry"></select><button id="attach">Add to notes</button></div>
       <textarea id="cast" aria-label="Visual notes" rows="3" placeholder="Shared details for this adaptation, such as clothing, setting and recurring props"></textarea>
-      <details class="box"><summary>Local character references</summary>
-        <div class="line"><input class="grow" id="person" placeholder="Character name" aria-label="Character name">
+      <details class="box" open><summary>Reference pictures</summary>
+        <div class="line"><button id="uploadPerson">Upload pictures or a sheet</button><small class="grow">For a character, clothing, object or location. Saved in Assets, ready for every story.</small></div>
+        <div class="line"><input class="grow" id="person" placeholder="Name" aria-label="Name">
         <button id="linkPerson">Use selected codex character</button></div>
-        <div class="line"><select class="grow" id="bankPerson" aria-label="Bank character"></select> or
-        <input class="grow" id="localPic" aria-label="Local character reference" type="file" accept="image/png,image/jpeg,image/webp">
-        <button id="addPerson">Add character</button></div>
-        <small>A picture overrides the bank selection. Choose up to two references per shot during review. Reference images stay in ComfyUI and take longer to render.</small>
+        <div class="line"><select class="grow" id="bankPerson" aria-label="Saved character or asset"></select> or
+        <input class="grow" id="localPic" aria-label="One picture for this story" type="file" accept="image/png,image/jpeg,image/webp">
+        <button id="addPerson">Add to story</button></div>
+        <small>Pick a saved character or asset, or one picture for this story only. FLUX.2 Klein takes up to four references per shot, Qwen up to three. Each one adds render time.</small>
       </details>
       <div class="line" id="roster"></div>
       <details class="box" open><summary>Optional AI writing model</summary>
@@ -211,6 +212,7 @@
     el("modelInfo").textContent=note+hint+"Choose FLUX.2 Klein, an SDXL-compatible checkpoint, Qwen or a workflow saved in ComfyUI. Style is separate.";
     el("renderModelInfo").textContent=note+"Overrides apply to empty shots in this render only. Existing artwork stays unchanged.";
   }
+  const refLimit=model=>model==="klein" || model.startsWith("workflow:") ? 4 : 3;
   const kleinReady=()=>Array.isArray(inventory?.kleinMissing) && !inventory.kleinMissing.length;
   function fillModels(){
     const ids=["auto"];
@@ -242,7 +244,7 @@
       if(seq!==modelRequest)return;
       inventoryError="Model list unavailable. Restart ComfyUI and refresh models. ";
     }
-    fillModels();
+    fillModels();fillLibrary();
     if(stage===3)progressInfo();
   }
   function selectedModel(id){return usable(val(id));}
@@ -492,13 +494,15 @@
   // References are local to ComfyUI. Only IDs and filenames travel with projects.
   let roster = [], linkedEntry = null;
   const norm = s => s.normalize("NFKC").trim().toLowerCase();
+  const living = r => !r.kind || r.kind === "character" || r.kind === "creature";
   function matchNames(shot, people) {
     const tokens = s => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const words = " " + tokens(shot).join(" ") + " ";
     return people.filter(person => {
       const parts = tokens(person.name);
       if (!parts.length) return false;
-      const unique = people.filter(p => tokens(p.name)[0] === parts[0]).length === 1;
+      // First names are enough for people. "Black coat" must not match every "black".
+      const unique = living(person) && people.filter(p => living(p) && tokens(p.name)[0] === parts[0]).length === 1;
       return words.includes(" " + parts.join(" ") + " ") ||
         (unique && words.includes(" " + parts[0] + " "));
     });
@@ -519,7 +523,7 @@
   // Who the balloon belongs to. Names come from the cast ticked in the shot.
   function fillSpeaker(card, choice) {
     const pick = card.children[4], was = choice || pick.value || "guess";
-    const list = [["guess","Speaker: guess"], ...checked(card.lastElementChild).map(r => ["cast:"+r.name,"Speaker: "+r.name]),
+    const list = [["guess","Speaker: guess"], ...checked(card.lastElementChild).filter(living).map(r => ["cast:"+r.name,"Speaker: "+r.name]),
       ["left","Speaker: person on the left"],["right","Speaker: person on the right"],["main","Speaker: largest person"],["off","Speaker: off panel"]];
     pick.replaceChildren(...list.map(([v,t]) => new Option(t,v)));
     pick.value = list.some(([v]) => v === was) ? was : "guess";
@@ -567,27 +571,48 @@
     if (saved.subfolder !== "larry_cast" || saved.name !== filename) throw Error("Reference filename conflict.");
     return "larry_cast/" + filename;
   }
-  function suggestBank() {
-    const found = S.bank.characters.filter(p => !p.error && norm(p.name) === norm(val("person")));
-    el("bankPerson").value = found.length === 1 ? found[0].id : "";
+  // Saved things a shot can use: assets with pictures first, then the other bank characters.
+  function library() {
+    const assets = (inventory?.cast || []).map(a => ({name:a.name, kind:a.kind, asset:a.id}));
+    return [...assets, ...S.bank.characters.filter(c => !c.error && !assets.some(a => a.kind === "character" && a.asset === c.id))
+      .map(c => ({name:c.name, character:c.id}))];
   }
+  const pickId = r => r.asset ? "asset/"+r.kind+"/"+r.asset : r.character;
+  function fillLibrary() {
+    const was = val("bankPerson"), list = library();
+    el("bankPerson").replaceChildren(new Option("Saved character or asset…",""),
+      ...list.map(r => new Option(r.name+(living(r)?"":" · "+(r.kind==="item"?"object":r.kind)),pickId(r))));
+    el("bankPerson").value = list.some(r => pickId(r) === was) ? was : "";
+  }
+  function suggestBank() {
+    const found = library().filter(p => norm(p.name) === norm(val("person")));
+    el("bankPerson").value = found.length ? pickId(found[0]) : "";
+  }
+  function addToRoster(ref) {
+    if (roster.some(r => norm(r.name) === norm(ref.name))) throw Error("Remove the old reference before replacing it.");
+    roster.push(ref); refreshCast(ref); linkedEntry = null;
+    for (const id of ["person","localPic","bankPerson"]) el(id).value = "";
+    report("Check what appears in each shot before appending.");
+  }
+  bind("uploadPerson", async () => {
+    const link = linkedEntry, saved = await window.CSReferences.open({kind:"character", name:val("person")});
+    if (!saved) return report("No pictures added.");
+    await refreshModels();
+    addToRoster({name:saved.name, ...link, kind:saved.kind, asset:saved.id});
+  });
   el("person").oninput = () => { linkedEntry = null; suggestBank(); };
   bind("linkPerson", async () => {
     if (!val("entry")) throw Error("Load the codex and select a character first.");
     const e = await request("entry");
     linkedEntry = {book:val("book"), entry:val("entry")};
     el("person").value = e.name; suggestBank(); el("localPic").value = "";
-    report("Check the name and choose a matching bank character or local picture.");
+    report("Check the name and choose a matching saved character or a picture.");
   });
   bind("addPerson", async () => {
-    const name = val("person"), character = val("bankPerson"), file = el("localPic").files[0];
-    if (!name) throw Error("Enter a cast name.");
-    if (roster.some(r => norm(r.name) === norm(name))) throw Error("Remove the old reference before replacing it.");
-    if (!file && !character) throw Error("Choose a bank character or picture.");
-    const ref = {name, ...linkedEntry, ...(file ? {file:await uploadCast(file)} : {character})};
-    roster.push(ref); refreshCast(ref); linkedEntry = null;
-    for (const id of ["person","localPic","bankPerson"]) el(id).value = "";
-    report("Check who appears in each shot before appending.");
+    const file = el("localPic").files[0], saved = library().find(r => pickId(r) === val("bankPerson")), name = val("person") || (!file && saved?.name);
+    if (!name) throw Error("Enter a name.");
+    if (!file && !saved) throw Error("Choose something saved or a picture.");
+    addToRoster({...(file ? {file:await uploadCast(file)} : saved), name, ...linkedEntry});
   });
   // Each scene starts a new page. Balance the last two pages to avoid a lone leftover shot.
   function planChapter(scenes, perPage, target) {
@@ -656,7 +681,7 @@
     if (pick === "guess" || !row.text || ["caption","radio"].includes(row.type)) return {shot:row.shot};
     const say = (speaker, words) => ({speaker, shot:row.shot.trim().replace(/([^.!?…])$/u,"$1.")+" "+words});
     if (!pick.startsWith("cast:")) return {speaker:pick, shot:row.shot};
-    const name = pick.slice(5), refs = row.refs || [];
+    const name = pick.slice(5), refs = (row.refs || []).filter(r => !r.kind || ["character","creature"].includes(r.kind));
     if (!refs.some(r => r.name === name)) return {shot:row.shot};
     const other = refs.find(r => r.name !== name)?.name;
     if (!other) return say("main",name+" is the largest figure and is talking.");
@@ -809,7 +834,7 @@
         }
       }
       el("person").value = el("localPic").value = "";
-      el("bankPerson").replaceChildren(new Option("Bank character…",""),...S.bank.characters.filter(p => !p.error).map(p=>new Option(p.name,p.id)));
+      fillLibrary();
       for (const id of ["source","cast","reference","revision"]) el(id).value = "";
       resetPlan(); refreshCast();
       report("Start with a scene or an idea.");
@@ -940,7 +965,7 @@
       let error;
       if (!g.rows.length || (!chapter && g.rows.length !== +val("count")) || g.rows.some(r => !r.shot.trim())) error = "Draft and fill every shot first.";
       else if (g.rows.some(r=>r.shot.length>500)) error = "A shot exceeds 500 characters. Reduce it to a visual action or revise this page with AI.";
-      else if (g.rows.some(r=>r.refs.length>2)) error = "Use at most two references in each shot.";
+      else if (g.rows.some(r=>r.refs.length>refLimit(selectedModel("artModel")))) error = "Use at most "+refLimit(selectedModel("artModel"))+" references in each shot with this model.";
       else if (g.source && g.rows.some(r=>r.refs.some(ref=>ref.book && ref.book!==g.source.book))) error = "Uncheck characters linked to a different book.";
       if (error) {
         if (chapter) review(i);
@@ -964,7 +989,7 @@
   // The same steps for an AI assistant (assistant.js), with everything it sends checked first.
   const castList=()=>{
     const out=[];
-    for(const r of [...S.project?.panels.flatMap(p=>p.storyCast||[])||[],...S.bank.characters.filter(c=>!c.error).map(c=>({name:c.name,character:c.id}))])
+    for(const r of [...S.project?.panels.flatMap(p=>p.storyCast||[])||[],...library()])
       if(!out.some(o=>norm(o.name)===norm(r.name)))out.push(r);
     return out;
   };
@@ -975,7 +1000,7 @@
     if(!types.includes(type))throw Error("Unknown balloon type.");
     let speaker=s.speaker||"guess";
     if(!["guess","left","right","main","off"].includes(speaker)){
-      const ref=refs.find(r=>norm(r.name)===norm(speaker));
+      const ref=refs.find(r=>living(r) && norm(r.name)===norm(speaker));
       if(!ref)throw Error('Speaker "'+speaker+'" is not in this shot\'s cast.');
       speaker="cast:"+ref.name;
     }
@@ -989,7 +1014,7 @@
     await refreshModels();
     const model=usable(spec.model||(kleinReady()?"klein":"auto")), known=castList();
     if(model==="saved")throw Error("Choose a render model.");
-    const rows=spec.shots.map(s=>assistantRow(s,(s.cast||[]).slice(0,2).map(n=>{
+    const rows=spec.shots.map(s=>assistantRow(s,(s.cast||[]).slice(0,refLimit(model)).map(n=>{
       const ref=known.find(r=>norm(r.name)===norm(n));
       if(!ref)throw Error('Unknown cast name "'+n+'". Call get_studio for the names.');
       return ref;

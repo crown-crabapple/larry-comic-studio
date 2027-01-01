@@ -11,6 +11,28 @@
     location: [["preview", "Scenery"], ["pano", "360° panorama"]],
     creature: [["preview", "Full body"]],
   };
+  const uploaded = (D) => (D.refs || []).some((r) => ["body", "face", "picture"].includes(r.role) && r.seed == null);
+  // ---------- style and model of a render (remembered in this browser) ----------
+  const STYLES = ["", "Western comic", "Graphic novel", "Painterly science fiction", "Realistic ink illustration", "Watercolor", "Sketch", "Manga", "Anime", "Photorealistic"];
+  const look = (what) => localStorage.getItem("comicStudio.asset" + what) || "";
+  let models = null;
+  const short = (f) => f.replace(/^.*[\\/]/, "").replace(/\.\w+$/, "");
+  function loadModels() {
+    if (models) return;
+    models = { checkpoints: [], workflows: [] };
+    C.api("/comic/api/story_models").then((r) => { models = r; C.renderCenter_(); }, () => { models = null; });
+  }
+  function modelList(D) {
+    const m = models || {}, pics = uploaded(D), from = pics ? "uploaded pictures" : "text", klein = m.kleinMissing && !m.kleinMissing.length;
+    return [["auto", `Automatic · ${pics && klein ? "FLUX.2 Klein, uploaded pictures" : "project model, tags"}`],
+      ["klein", `FLUX.2 Klein · ${klein ? from : "not installed"}`, !klein],
+      ["qwen", `Qwen Image Edit · ${m.missing && !m.missing.length ? from + ", slow" : "not installed"}`, !m.missing || m.missing.length > 0],
+      ...(m.workflows || []).map((w) => ["workflow:" + w.name, `ComfyUI workflow · ${w.name}${w.problem ? " (cannot be used)" : w.references ? "" : " (text only)"}`, !!w.problem]),
+      ...(m.checkpoints || []).map((f) => ["checkpoint:" + f, `${short(f)} · tags only`])];
+  }
+  const artModel = (D) => { const v = look("Model"); return modelList(D).some(([id, , off]) => id === v && !off) ? v : "auto"; };
+  const modelNote = (D, k) => (artModel(D).startsWith("checkpoint:") && uploaded(D) ? "<b>This model cannot see your uploaded pictures.</b> It draws from the chosen tags only. " : "") +
+    (k === "location" ? "A 360° panorama always uses the project model and its own style." : "");
   C.fresh = C.fresh || [];            // renders not kept yet: [{url, image, mode, seed, kind, id}]
 
   async function runJob(recipe, body, onMsg) {
@@ -26,10 +48,11 @@
   async function render(mode) {
     const D = C.draft, seed = Math.floor(Math.random() * 1e9), key = mode;
     if (C.jobs[key]) return;
+    const drawn = mode === "pano" ? "" : [look("Style"), modelList(D).find(([v]) => v === artModel(D))[1].split(" · ").slice(0, 2).join(" · ")].filter(Boolean).join(", ");
     C.jobs[key] = { msg: "starting..." }; C.renderCenter_();
     try {
-      const r = await runJob("asset_render", { asset: { ...D, kind: C.kind }, mode, seed }, (m) => { C.jobs[key].msg = m; const el = $(`crJob_${key}`); if (el) el.textContent = m; });
-      C.fresh.unshift({ ...r, mode, seed, kind: C.kind, id: D.id || null, name: D.name });
+      const r = await runJob("asset_render", { asset: { ...D, kind: C.kind }, mode, seed, ...(mode === "pano" ? {} : { model: artModel(D), style: look("Style") }) }, (m) => { C.jobs[key].msg = m; const el = $(`crJob_${key}`); if (el) el.textContent = m; });
+      C.fresh.unshift({ ...r, mode, seed, kind: C.kind, id: D.id || null, name: D.name, look: drawn });
       C.fresh = C.fresh.slice(0, 8);
     } catch (e) { C.flash("Render failed: " + e.message, true); }
     delete C.jobs[key]; C.renderCenter_();
@@ -304,6 +327,9 @@
       <div class="cr-card"><h3>Render ${esc(D.name || "this draft")}</h3>
         ${k === "clothing" ? `<div class="row"><span>Shown on</span><select id="crModel">${["female", "male"].map((m) =>
           `<option ${m === (D.model || "female") ? "selected" : ""}>${m}</option>`).join("")}</select></div>` : ""}
+        <div class="row"><span>Style</span><select id="crStyle">${STYLES.map((s) => `<option value="${s}" ${s === look("Style") ? "selected" : ""}>${s || "Default"}</option>`).join("")}</select></div>
+        <div class="row"><span>Model</span><select id="crArtModel">${modelList(D).map(([v, lab, off]) => `<option value="${esc(v)}" ${v === artModel(D) ? "selected" : ""} ${off ? "disabled" : ""}>${esc(lab)}</option>`).join("")}</select></div>
+        <p class="note">${modelNote(D, k)}</p>
         <div class="btns">${MODES[k].map(([m, lab]) => `<button data-m="${m}" ${C.jobs[m] ? "disabled" : ""}>${C.jobs[m] ? "..." : lab}</button>`).join("")}
           ${k === "character" ? `<label class="cr-switch" title="${D.id ? "On: Panel mode lists this character (kept in step when you save). Off: removed from Panel mode." : "Save the character first"}">
             <input type="checkbox" id="crExport" ${D.in_panels ? "checked" : ""} ${D.id ? "" : "disabled"}><span class="knob"></span>Use in panels</label>` : ""}</div>
@@ -316,7 +342,7 @@
         <button class="mini" id="crFreshKeep" ${fsel.length ? "" : "disabled"}>Keep selected${fsel.length ? ` (${fsel.length})` : ""}</button>
         <button class="mini danger" id="crFreshDrop" ${fsel.length ? "" : "disabled"}>Discard selected${fsel.length ? ` (${fsel.length})` : ""}</button></h3>
         <div class="cr-imgs ${rv} cr-freshs" id="crFresh">${fresh.map((f) => {
-        const i = C.fresh.indexOf(f), cap = `${esc(f.mode)}${f.label ? ": " + esc(f.label) : ""}${f.repaint != null ? ", repaint " + f.repaint : ""}, seed ${f.seed}`;
+        const i = C.fresh.indexOf(f), cap = `${esc(f.mode)}${f.label ? ": " + esc(f.label) : ""}${f.repaint != null ? ", repaint " + f.repaint : ""}${f.look ? ", " + esc(f.look) : ""}, seed ${f.seed}`;
         return card({ url: f.url, picked: C.freshSel.has(f.url), attrs: `data-fi="${i}"`, cap: cap + ' <i class="tag new">new</i>',
           info: `<div class="kv">not kept yet</div><div class="kv dim"></div>`,
           ctl: `<button data-keep="${i}" class="ok" title="Keep (add to references)">${CHECK}</button>
@@ -324,6 +350,7 @@
             <button data-drop="${i}" class="del" title="Discard">${C.IC.del}</button>` });
       }).join("")}</div>` : ""}
       <hr class="cr-sep"><h3 class="cr-refhead">References (${refs.length})<span class="grow"></span>
+        <button class="mini" id="crRefUpload" title="Add your own pictures or a reference sheet">Upload pictures</button>
         ${refs.length ? `<span class="seg cr-viewseg"><button id="crRefGrid" class="${rv === "grid" ? "active" : ""}" title="Grid view">${C.IC.grid}</button><button id="crRefList" class="${rv === "list" ? "active" : ""}" title="List view">${C.IC.list}</button></span>
           <button class="mini" id="crRefAll">${sel.size === refs.length ? "Select none" : "Select all"}</button>
           <button class="mini danger" id="crRefDel" ${sel.size ? "" : "disabled"}>Delete selected${sel.size ? ` (${sel.size})` : ""}</button>` : ""}</h3>
@@ -335,7 +362,7 @@
             ctl: `<button data-ra="edit" title="Edit (Create tab)">${C.IC.edit}</button><button data-ra="quick" title="Quick edit (sidebar)">${C.IC.quick}</button>
               <button data-ra="main" title="${isMain ? "This is the main picture" : "Set as main"}" ${isMain ? "disabled" : ""}>${C.IC.main}</button>
               <button data-ra="del" class="del" title="Delete">${C.IC.del}</button>` });
-        }).join("")}</div><p class="note">Click a picture to view it full size; the checkbox selects it. Drag to reorder (newest first). Deleted files move to bank/assets/_trash.</p>` : `<p class="note">Kept renders show up here.</p>`}
+        }).join("")}</div><p class="note">Click a picture to view it full size; the checkbox selects it. Drag to reorder (newest first). Deleted files move to bank/assets/_trash.</p>` : `<p class="note">Kept renders and your own pictures show up here.</p>`}
       </div>
       ${k === "location" ? `<div class="cr-card"><h3>Location tools</h3>
         <div class="row"><span>Variant</span><span><select id="crVar">${variantOptions()}</select>
@@ -348,9 +375,16 @@
           (eye-level camera assumed); the floor is detected when Panel mode opens it.</p>
         ${panoCard(D)}</div>` : ""}
 `;
+    loadModels();
+    for (const [id, key] of [["crStyle", "Style"], ["crArtModel", "Model"]])
+      $(id).onchange = (e) => { localStorage.setItem("comicStudio.asset" + key, e.target.value); C.renderCenter_(); };
     el.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => render(b.dataset.m));
     el.querySelectorAll("[data-main]").forEach((b) => b.onclick = () => setMain(b.dataset.main));
     wireRefs(el);
+    $("crRefUpload").onclick = async () => {
+      if (!D.id) { await C.saveDraft(); if (!C.draft.id) return; }
+      const d = C.draft; C.uploadPictures({ kind: k, id: d.id, name: d.name, keep_clothes: d.keep_clothes });
+    };
     const fbox = $("crFresh");                  // new renders: same card as the references
     if (fbox) {
       fbox.querySelectorAll(".cr-ref").forEach((f) => f.onclick = (e) => {

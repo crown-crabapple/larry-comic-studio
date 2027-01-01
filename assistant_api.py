@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-ACTIONS = ("studio", "open_project", "create_project", "pages", "add_page", "edit_shot", "render_page", "redraw_shot", "view_page")
+ACTIONS = ("studio", "open_project", "create_project", "pages", "add_page", "edit_shot", "render_page", "redraw_shot", "view_page",
+           "add_reference", "view_reference")
 LISTENING, SILENT, KEEP = 40, 150, 50        # seconds since a tab asked for work, seconds without news, finished jobs kept
 
 
@@ -43,7 +44,7 @@ class Bridge:
         for job in self.jobs.values():
             if job["state"] == "waiting" and not busy and now - job["at"] > LISTENING and now - self.seen > LISTENING \
                     or job["state"] == "running" and now - job["at"] > SILENT:
-                job.update(state="error", error="The Comic Studio tab stopped answering. Check that it is still open.")
+                job.update(params={}, state="error", error="The Comic Studio tab stopped answering. Check that it is still open.")
 
     def add(self, action, params):
         self.expire()
@@ -90,6 +91,8 @@ class Bridge:
             job.update(state="error", error=str(data["error"])[:1000])
         else:
             job.update(state="done", result=data.get("result"))
+        if job["state"] != "running":
+            job["params"] = {}                                # a finished upload must not keep its picture in memory
         self.notify()
         return True
 

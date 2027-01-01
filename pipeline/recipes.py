@@ -1399,7 +1399,7 @@ ASSET_FRAMING = {
                                "comic_poses/single/standing_front.png"),
     ("character", "turnaround"): None,                       # SHEET_POS / SHEET_NEG from creator.py
     ("character", "face"): ("solo, portrait, close-up, face focus, looking ahead, simple background, white background",
-                            "multiple views, character sheet, looking at viewer, full body", 896, 1152, None),
+                            "multiple views, character sheet, looking at viewer, full body, lower body, head out of frame, faceless", 896, 1152, None),
     ("clothing", "preview"): ("solo, full body, standing, arms at sides, looking ahead, simple background, white background, "
                               "fashion, clothes focus", "multiple views, cropped, out of frame", 896, 1152,
                               "comic_poses/single/standing_front.png"),
@@ -1452,16 +1452,152 @@ def _side_passes(G, img, sides, pose, model, clip, vae, neg, pos, settings, seed
     return img
 
 
+# The whole picture in words, for renders that draw from uploaded pictures.
+ASSET_VIEWS = {
+    ("character", "preview"): "One person, the full body from head to feet, standing upright with the arms at the sides",
+    ("character", "face"): "A head and shoulders portrait of one person, the face large and centered, looking ahead",
+    ("character", "turnaround"): "A character turnaround: the same person three times side by side, full body, from the front, the side and the back",
+    ("creature", "preview"): "One creature, the full body",
+    ("clothing", "preview"): "One person with a plain face standing upright, full body, wearing the clothing",
+    ("clothing", "flat"): "The clothing alone on a hanger, nobody wearing it",
+    ("location", "preview"): "A wide view of the place, nobody in it",
+}
+# style -> (words for models that read sentences, tags for checkpoints). The names match the storyboard's list.
+ASSET_STYLES = {
+    "": ("comic book artwork with clean ink lines", ""),
+    "Western comic": ("a western comic book illustration with bold ink outlines and flat colors", "western comics \\(style\\), bold outlines, flat color"),
+    "Graphic novel": ("a graphic novel illustration with heavy black shadows and muted colors", "graphic novel, high contrast, heavy shadows, muted color"),
+    "Painterly science fiction": ("a painterly science fiction concept painting with visible brush strokes", "painterly, concept art, science fiction, brush stroke"),
+    "Realistic ink illustration": ("a realistic ink illustration with fine cross-hatching", "realistic, ink \\(medium\\), hatching \\(texture\\), fine lines"),
+    "Watercolor": ("a loose watercolor painting with soft washes and paper texture", "watercolor \\(medium\\), traditional media, soft colors"),
+    "Sketch": ("a rough pencil sketch with loose lines, uncolored", "sketch, pencil \\(medium\\), graphite \\(medium\\), monochrome"),
+    "Manga": ("a black and white manga illustration with screentone shading", "monochrome, greyscale, screentones, manga style"),
+    "Anime": ("an anime illustration with clean lines and cel shading", "anime coloring, cel shading, clean lineart"),
+    "Photorealistic": ("a realistic photograph with natural light", "photorealistic, realistic, photo \\(medium\\)"),
+}
+FACE_BODY = {"race", "gender", "age_adult", "tan", "skin_color", "markings"}     # body options a face close-up can show
+
+
+def _has_outfit(asset):
+    return any(x.get("d") == "clothing" for x in asset.get("picks") or []) or any(
+        x.get("kind") == "clothing" for x in asset.get("wear") or [])
+
+
+def _face_asset(asset):
+    """The asset without what a face close-up cannot show. Body shape, shorts and bare feet in the prompt outweigh
+    "close-up" and give a picture of the body without a head."""
+    import library as LIB
+    idx = LIB.index("body")
+
+    def top(i):
+        while i in idx and idx[i][1]:
+            i = idx[i][1]
+        return i
+    a = {**asset, "picks": [x for x in asset.get("picks") or [] if x.get("d") != "body" or top(x.get("id")) in FACE_BODY]}
+    if asset.get("base_layer", True) and not _has_outfit(asset):
+        a.update(base_layer=False, extra_tags=", ".join(filter(None, (asset.get("extra_tags"), "grey crew neck shirt"))))
+    return a
+
+
+def _uploaded(asset, mode="preview"):
+    """[(path, what)] of the pictures the author uploaded, best first. Kept renders are not used: a wrong one would be
+    copied into every later one."""
+    import library as LIB
+    kind, aid = asset.get("kind", "character"), asset.get("id")
+    refs = [r for r in asset.get("refs") or [] if r.get("role") in ("body", "face", "picture") and r.get("seed") is None]
+    if not refs or not aid:
+        return []
+    folder = os.path.join(LIB._apath(kind, aid), "refs")
+    found = [(os.path.join(folder, f), what) for f, what in LIB.story_pictures({**asset, "kind": kind, "refs": refs})
+             if _re.fullmatch(r"[\w.-]+", f) and os.path.isfile(os.path.join(folder, f))]
+    if kind == "character" and mode == "face":             # a second picture with the whole body pulls the view back
+        found = [x for x in found if x[1] == "face"] or found[:1]
+    return found
+
+
+def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", style=""):
+    """Render an asset with a model that reads sentences (FLUX.2 Klein, Qwen or a saved workflow), from the uploaded
+    pictures when there are any."""
+    import library as LIB
+    kind, aid = asset.get("kind", "character"), asset.get("id")
+    found, flow = _uploaded(asset, mode), None
+    if model == "klein" and _klein_missing():
+        raise ValueError("FLUX.2 Klein is missing " + ", ".join(_klein_missing()))
+    if model == "qwen":
+        found = found[:1]                                  # Qwen draws a second picture as a second person
+    elif model.startswith("workflow:"):
+        W = _workflows()
+        try:
+            flow = W.load(model[9:])
+        except W.WorkflowError as e:
+            raise ValueError(f'Workflow "{model[9:]}" {e}.') from e
+        found = found[:len(flow["references"])]
+    where = " and ".join(f"image {i + 1}" for i in range(len(found)))
+    words = {"character": "Keep the same face, hair, skin and build as the person in",
+             "creature": "Keep the same shape, markings and colors as the creature in",
+             "location": "Keep the same architecture, materials and colors as the place in"}.get(
+                 kind, "Keep the same design, materials and colors as in")
+    a = _face_asset(asset) if mode == "face" else asset
+    outfit = kind != "character" or _has_outfit(asset) or not found
+    tags = LIB.assemble({**a, "base_layer": False} if not outfit else a)["pos"]
+    if mode == "face" and not outfit:
+        tags = ", ".join(x for x in tags.split(", ") if x != "grey crew neck shirt")
+    tags = ", ".join(x for x in tags.split(", ") if x and x not in ("1girl", "1boy", "solo", "no humans"))
+    view = ASSET_VIEWS.get((kind, mode), "The object alone, shown whole")
+    text = "\n".join(filter(None, (
+        view + ".", found and f"{words} {where}." + (" The clothes are the same too." if kind == "character" and not outfit else ""),
+        f"Details: {tags}." if tags else "",
+        "" if kind == "location" else "Plain white background. No text.",
+        f"The view fills the entire frame from edge to edge, made as {ASSET_STYLES[style][0]}.")))
+    f = ASSET_FRAMING.get((kind, mode)) or ASSET_FRAMING[(kind, "preview")]
+    w, h = (1536, 1024) if mode == "turnaround" else f[2:4]
+    if kind == "location":
+        w, h = (asset.get("size") or LOCATION_ASPECT.get(asset.get("aspect") or "portrait", (896, 1152)))[:2]
+    scale = min(1, ((1_400_000 if mode == "turnaround" else 900_000) / (int(w) * int(h))) ** .5)
+    size = dict(zip(("width", "height"), (max(256, round(int(v) * scale / 16) * 16) for v in (w, h))))
+    pictures, prefix = [_cast_copy(p) for p, _ in found], prefix or f"comic_studio/assets/{kind}_{aid or 'draft'}_{mode}"
+    if flow:
+        try:
+            return W.fill(flow, text, "text, watermark", (size["width"], size["height"]), seed, pictures, prefix)
+        except W.WorkflowError as e:
+            raise ValueError(f'Workflow "{model[9:]}" {e}.') from e
+    if model == "klein":
+        return _klein_graph(text, pictures, size, seed, prefix)
+    from qwen_edit import edit_graph
+    scale = min(1, (720896 / (size["width"] * size["height"])) ** .5)
+    size = {k: max(256, round(v * scale / 16) * 16) for k, v in size.items()}
+    G = edit_graph(text if pictures else "Paint over the entire blank canvas. " + text, pictures[0] if pictures else ["canvas", 0],
+                   size=(size["width"], size["height"]), seed=int(seed), steps=4, prefix=prefix)
+    if not pictures:
+        G["canvas"] = {"class_type": "EmptyImage", "inputs": {**size, "batch_size": 1, "color": 0xFFFFFF}}
+    return {"prompt": G, "output_node": "33"}
+
+
 def asset_render(asset, mode="preview", seed=1, prefix=None, framing=None, fneg=None, pose=None, size=None,
-                 face_detail=None, extra=""):
+                 face_detail=None, extra="", model=None, style=""):
     """Render a Create-mode asset (saved or a draft). Characters: OpenPose standing guide + face detail; left/right
     details (tattoo on the left arm...) are painted afterwards inside that limb's mask. Clothing is shown worn by a
     plain model of the chosen gender (or laid flat), accessories/items as still lifes, locations as scenery."""
     import library as LIB
     from creator import route_assets, SHEET_POS, SHEET_NEG
+    if style not in ASSET_STYLES:
+        raise ValueError("Unknown style.")
+    checkpoint = None
+    if mode != "pano":
+        if model == "auto":                                # the uploaded pictures when there are any, else the tags
+            model = "klein" if _uploaded(asset, mode) and not _klein_missing() else None
+        if model in ("klein", "qwen") or str(model).startswith("workflow:"):
+            return asset_in_words(asset, mode, seed, prefix, model, style)
+        if model:
+            import folder_paths
+            checkpoint = str(model).removeprefix("checkpoint:")
+            if checkpoint not in folder_paths.get_filename_list("checkpoints"):
+                raise ValueError("This model is not installed. Choose another one.")
     b = Bank(BANK_ROOT)
     p = b.project["prompt"]
     kind = asset.get("kind", "character")
+    if kind == "character" and mode == "face" and framing is None:
+        asset = _face_asset(asset)
     if kind == "location" and mode == "pano":                  # 360 panorama master (panorama.py, BACKLOG 45)
         import panorama as PANO
         B = _loc_base_tags(asset)
@@ -1489,11 +1625,11 @@ def asset_render(asset, mode="preview", seed=1, prefix=None, framing=None, fneg=
     if kind == "clothing" and mode != "flat":
         model = asset.get("model", "female")
         pos = f"{'1boy, male focus' if model == 'male' else '1girl'}, plain face, {pos}"
-    full_pos = ", ".join(x for x in (p["quality_pos"], pos, extra, framing) if x)
+    full_pos = ", ".join(x for x in (p["quality_pos"], ASSET_STYLES[style][1], pos, extra, framing) if x)
     full_neg = ", ".join(x for x in (p["quality_neg"], neg, fneg) if x)
     G = {
         "set": {"class_type": "ComicPanelSettings", "inputs": {"aspect": "portrait"}},
-        "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ["set", 0]}},
+        "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint or ["set", 0]}},
     }
     model, clip = ["ck", 0], ["ck", 1]
     for i, l in enumerate(loras):
@@ -1860,7 +1996,13 @@ def story_models():
                or name not in folder_paths.get_filename_list(kind)]
     return {"default": Bank(BANK_ROOT).project["generation"]["checkpoint"],
             "checkpoints": folder_paths.get_filename_list("checkpoints"), "missing": missing,
-            "kleinMissing": _klein_missing(), "workflows": _workflows().saved()}
+            "kleinMissing": _klein_missing(), "workflows": _workflows().saved(), "cast": _story_cast_list()}
+
+
+def _story_cast_list():
+    """Assets that have pictures a shot can use."""
+    import library
+    return [{k: a[k] for k in ("kind", "id", "name")} for a in library.list_assets() if a["pictures"]]
 
 
 def _workflows():
@@ -1931,11 +2073,74 @@ RECIPES["pano_restyle"] = pano_restyle
 RECIPES["asset_depth"] = asset_depth
 
 # Larry Comic Studio: local cast references, 2027-01-01.
-def _story_image(ref, bank):
+def _cast_copy(source):
+    """A bank picture as a file LoadImage can read: input/larry_cast/<hash>.png."""
     import hashlib
     from pathlib import Path
     import folder_paths
     from PIL import Image, ImageOps
+    base = Path(folder_paths.get_input_directory()).resolve()
+    with Image.open(source) as im:
+        rgb = ImageOps.exif_transpose(im).convert("RGB")
+        rgb.thumbnail((1024, 1024))
+    tag = hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).hexdigest()
+    dest = base / "larry_cast" / (tag + ".png")
+    dest.parent.mkdir(exist_ok=True)
+    if not dest.exists():
+        rgb.save(dest)
+    return dest.relative_to(base).as_posix()
+
+
+def _story_asset(ref):
+    """An asset's own pictures (Assets > Upload pictures, or kept renders)."""
+    import library
+    try:
+        a = library.get_asset(ref.get("kind"), ref["asset"])
+    except (KeyError, ValueError):
+        raise ValueError(f'{ref.get("name")} is no longer in Assets. Uncheck it in this shot or add it again.') from None
+    folder = os.path.join(library._apath(ref["kind"], ref["asset"]), "refs")
+    pictures = [(os.path.join(folder, f), what) for f, what in library.story_pictures(a)
+                if _re.fullmatch(r"[\w.-]+", f) and os.path.isfile(os.path.join(folder, f))]
+    if not pictures:
+        raise ValueError(f'{a["name"]} has no reference picture. Upload one in Assets.')
+    clothes = a.get("keep_clothes", True)
+    if not clothes and len(pictures) > 1:                  # the face first: it matters most when only one picture fits
+        pictures.reverse()
+    return {"kind": ref["kind"], "clothes": clothes, "pictures": [(_cast_copy(p), what) for p, what in pictures]}
+
+
+def _story_refs(references, bank, room):
+    """(pictures, words) for a shot, at most `room` pictures. Everyone gets one before anyone gets a second."""
+    if not isinstance(references, list) or len(references) > 4:
+        raise ValueError("Choose at most four references per shot.")
+    found = [_story_asset(r) if r.get("asset") else
+             {"kind": "character", "clothes": True, "pictures": [(_story_image(r, bank), "picture")]} for r in references[:room]]
+    spare = room - len(found)
+    for f in found:
+        f["pictures"] = f["pictures"][:1 + max(0, spare)]
+        spare -= len(f["pictures"]) - 1
+    pictures, words = [], []
+    for ref, f in zip(references, found):
+        at = []
+        for path, what in f["pictures"]:
+            pictures.append(path)
+            at.append(f"image {len(pictures)}" + (f" ({'whole figure' if what == 'body' else what})" if len(f["pictures"]) > 1 else ""))
+        where, name = " and ".join(at), ref["name"]
+        if f["kind"] == "character":
+            words.append(f"{name} is the person in {where}, keep the same face, hair" +
+                         (" and clothing." if f["clothes"] else " and build. Only the clothes are different."))
+        elif f["kind"] == "creature":
+            words.append(f"{name} is the creature in {where}, keep the same shape, markings and colors.")
+        elif f["kind"] == "location":
+            words.append(f"The place is {name}, shown in {where}. Keep its architecture, materials and colors, seen from the angle this shot needs.")
+        else:
+            words.append(f"{name} is the {'object' if f['kind'] == 'item' else f['kind']} in {where}, keep the same design, materials and colors.")
+    return pictures, " ".join(words)
+
+
+def _story_image(ref, bank):
+    from pathlib import Path
+    import folder_paths
 
     base = Path(folder_paths.get_input_directory()).resolve()
     if ref.get("character"):
@@ -1950,15 +2155,7 @@ def _story_image(ref, bank):
                        if (p := (refs / f"{name}.{ext}").resolve()).is_relative_to(root) and p.is_file()), None)
         if not source:
             raise ValueError(f"{cid} has no face or turnaround. Choose an uploaded reference.")
-        with Image.open(source) as im:
-            rgb = ImageOps.exif_transpose(im).convert("RGB")
-            rgb.thumbnail((1024, 1024))
-            tag = hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).hexdigest()
-            dest = base / "larry_cast" / (tag + ".png")
-            dest.parent.mkdir(exist_ok=True)
-            if not dest.exists():
-                rgb.save(dest)
-        return dest.relative_to(base).as_posix()
+        return _cast_copy(source)
     path = ref.get("file", "")
     if not _re.fullmatch(r"larry_cast/[a-f0-9]{64}\.png", path) or not (base / path).resolve().is_relative_to(base):
         raise ValueError("Invalid cast reference.")
@@ -1971,19 +2168,18 @@ def story_cast(location, prompt, references, seed=1, rating="PG-13"):
     from PIL import Image
     from qwen_edit import edit_graph
     bank = Bank(BANK_ROOT)
-    if not isinstance(references, list) or not 1 <= len(references) <= 2:
-        raise ValueError("Choose one or two cast references per shot.")
+    if not isinstance(references, list) or not 1 <= len(references) <= 3:
+        raise ValueError("Qwen takes one to three references per shot. Uncheck some or use FLUX.2 Klein, which takes four.")
     if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
         raise ValueError("Unknown panel location.")
     with Image.open(bank.assemble_location(location)["plate"]) as plate:
         w, h = plate.size
     scale = min(1, (720896 / (w * h)) ** .5)
     size = tuple(max(256, round(v * scale / 16) * 16) for v in (w, h))
-    pics = [_story_image(r, bank) for r in references]
-    names = ". ".join(f'Image {i+1} shows {r["name"]}' for i, r in enumerate(references))
+    pics, names = _story_refs(references, bank, len(references))      # Qwen draws a second picture as a second person
     guide = _story_rating(rating)["guide"]
-    instruction = (f"{names}. Draw one new comic panel. {guide}  Preserve each person's exact facial features, "
-                   f"hair, clothing and colors. Change pose, framing and setting to match this shot: {prompt}. "
+    instruction = (f"{names} Draw one single picture that fills the whole canvas, not a page of panels. {guide}  Preserve each person's exact facial features, "
+                   f"hair and colors. Change pose, framing and setting to match this shot: {prompt}. "
                    "Show only one instance of each person. No text, frames or lettering.")
     graph = edit_graph(instruction, *pics, size=size, seed=int(seed), steps=4,
                        prefix=f"comic_studio/layers/{location}_cast")
@@ -2011,34 +2207,7 @@ def story_canvas(location, prompt, seed=1, rating="PG-13"):
     return {"prompt": graph, "output_node": "33"}
 
 
-def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
-    """Storyboard shot with FLUX.2 Klein (4 steps), with or without cast pictures. It has no negative prompt and
-    draws what it reads: "comic panel" or a leading "Manga" gives a page border, and a rating's "brief blood" gives
-    blood. So the scene comes first, the style last, and only the rating's positive words are sent."""
-    from PIL import Image
-    bank = Bank(BANK_ROOT)
-    references = references or []
-    if not isinstance(references, list) or len(references) > 2:
-        raise ValueError("Choose at most two cast references per shot.")
-    if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
-        raise ValueError("Unknown panel location.")
-    missing = _klein_missing()
-    if missing:
-        raise ValueError("FLUX.2 Klein is missing " + ", ".join(missing))
-    with Image.open(bank.assemble_location(location)["plate"]) as plate:
-        w, h = plate.size
-    scale = min(1, (1216 * 1216 / (w * h)) ** .5)
-    size = dict(zip(("width", "height"), (max(256, round(v * scale / 16) * 16) for v in (w, h))))
-    cast = " ".join(f'{r["name"]} is the person in image {i + 1}, keep the same face, hair and clothing.'
-                    for i, r in enumerate(references))
-    style, _, scene = prompt.partition("\n")               # the wizard saves: style / notes and shot / layout words
-    if not scene:
-        style, scene = "comic book", prompt
-    scene = _re.sub(r"\n?single comic panel,[^\n]*", "", scene, flags=_re.I)
-    text = "\n".join(filter(None, (
-        scene, cast, "Natural poses, faces clear of the upper corners. " + _story_rating(rating)["positive"],
-        f"The view fills the entire frame from edge to edge, like a film still, drawn as {style.lower()} artwork.")))
-
+def _klein_graph(text, pictures, size, seed, prefix):
     def node(kind, **inputs):
         return {"class_type": kind, "inputs": inputs}
 
@@ -2050,10 +2219,10 @@ def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
         "negative": node("ConditioningZeroOut", conditioning=["positive", 0]),
     }
     pos, neg = "positive", "negative"
-    for i, ref in enumerate(references):
-        G[f"image{i}"] = node("LoadImage", image=_story_image(ref, bank))
+    for i, picture in enumerate(pictures):
+        G[f"image{i}"] = node("LoadImage", image=picture)
         G[f"scaled{i}"] = node("ImageScaleToTotalPixels", image=[f"image{i}", 0], upscale_method="area",
-                               megapixels=1.0, resolution_steps=1)
+                               megapixels=1.0 if len(pictures) < 3 else 0.6, resolution_steps=1)
         G[f"encoded{i}"] = node("VAEEncode", pixels=[f"scaled{i}", 0], vae=["vae", 0])
         G[f"pos{i}"] = node("ReferenceLatent", conditioning=[pos, 0], latent=[f"encoded{i}", 0])
         G[f"neg{i}"] = node("ReferenceLatent", conditioning=[neg, 0], latent=[f"encoded{i}", 0])
@@ -2067,18 +2236,43 @@ def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
         "sample": node("SamplerCustomAdvanced", noise=["noise", 0], guider=["guider", 0], sampler=["sampler", 0],
                        sigmas=["sigmas", 0], latent_image=["latent", 0]),
         "decode": node("VAEDecode", samples=["sample", 0], vae=["vae", 0]),
-        "out": node("SaveImage", images=["decode", 0], filename_prefix=f"comic_studio/layers/{location}_klein"),
+        "out": node("SaveImage", images=["decode", 0], filename_prefix=prefix),
     })
     return {"prompt": G, "output_node": "out"}
+
+
+def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
+    """Storyboard shot with FLUX.2 Klein (4 steps), with or without cast pictures. It has no negative prompt and
+    draws what it reads: "comic panel" or a leading "Manga" gives a page border, and a rating's "brief blood" gives
+    blood. So the scene comes first, the style last, and only the rating's positive words are sent."""
+    from PIL import Image
+    bank = Bank(BANK_ROOT)
+    if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
+        raise ValueError("Unknown panel location.")
+    missing = _klein_missing()
+    if missing:
+        raise ValueError("FLUX.2 Klein is missing " + ", ".join(missing))
+    with Image.open(bank.assemble_location(location)["plate"]) as plate:
+        w, h = plate.size
+    # With reference pictures, anything much over 1 megapixel tends to draw the same person twice.
+    scale = min(1, ((900_000 if references else 1216 * 1216) / (w * h)) ** .5)
+    size = dict(zip(("width", "height"), (max(256, round(v * scale / 16) * 16) for v in (w, h))))
+    pictures, cast = _story_refs(references or [], bank, 4)
+    style, _, scene = prompt.partition("\n")               # the wizard saves: style / notes and shot / layout words
+    if not scene:
+        style, scene = "comic book", prompt
+    scene = _re.sub(r"\n?single comic panel,[^\n]*", "", scene, flags=_re.I)
+    text = "\n".join(filter(None, (
+        scene, cast, "Natural poses, faces clear of the upper corners. " + _story_rating(rating)["positive"],
+        f"The view fills the entire frame from edge to edge, like a film still, drawn as {style.lower()} artwork.")))
+
+    return _klein_graph(text, pictures, size, seed, f"comic_studio/layers/{location}_klein")
 
 
 def story_workflow(workflow, location, prompt, references=None, seed=1, rating="PG-13"):
     """Storyboard shot with a workflow saved in ComfyUI (see comfy_workflow.py)."""
     from PIL import Image
     bank, flow = Bank(BANK_ROOT), _workflows()
-    references = references or []
-    if not isinstance(references, list) or len(references) > 2:
-        raise ValueError("Choose at most two cast references per shot.")
     if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
         raise ValueError("Unknown panel location.")
     profile = _story_rating(rating)
@@ -2091,10 +2285,10 @@ def story_workflow(workflow, location, prompt, references=None, seed=1, rating="
             style, scene = "comic book", prompt
         # As in story_klein: the word "panel" makes some models draw a page border.
         scene = _re.sub(r"\n?single comic panel,[^\n]*", "", scene, flags=_re.I)
-        words = "\n".join((scene, "Natural poses, faces clear of the upper corners. " + profile["positive"],
-                           f"The view fills the entire frame from edge to edge, like a film still, drawn as {style.lower()} artwork."))
-        return flow.fill(found, words, profile["negative"], size, seed,
-                         [_story_image(r, bank) for r in references[:len(found["references"])]],
+        pictures, cast = _story_refs(references or [], bank, len(found["references"])) if found["references"] else ([], "")
+        words = "\n".join(filter(None, (scene, cast, "Natural poses, faces clear of the upper corners. " + profile["positive"],
+                           f"The view fills the entire frame from edge to edge, like a film still, drawn as {style.lower()} artwork.")))
+        return flow.fill(found, words, profile["negative"], size, seed, pictures,
                          f"comic_studio/layers/{location}_workflow")
     except flow.WorkflowError as e:
         raise ValueError(f'Workflow "{workflow}" {e}.') from e
