@@ -3882,12 +3882,13 @@ Cancel = render them first (Render all)`)) {
 
   S.mode = "panel";
   // Render one at a time to keep VRAM use bounded and make interrupted pages resumable.
-  async function renderStoryPage(pageId, onProgress, stopped, override="saved") {
+  async function renderStoryPage(pageId, onProgress, stopped, override="saved", redo=null) {
     const project = S.project;
     const page = project?.pages.find(p => p.id === pageId);
     if (!page || S.loading) throw Error("Select a storyboard page in Page mode first.");
     storePanel();
-    const blank = p => p?.storyPrompt && p.loc?.id && !p.layers.length;
+    // redo: one shot to draw again. Its earlier pictures stay as hidden layers.
+    const blank = p => p?.storyPrompt && p.loc?.id && (redo ? p.id === redo : !p.layers.length);
     const jobs = [...new Set(page.frames.map(f => f.panelId))]
       .map(id => project.panels.find(p => p.id === id)).filter(blank);
     if (!jobs.length) throw Error("No empty storyboard shots on this page. Existing layers are preserved.");
@@ -3899,7 +3900,7 @@ Cancel = render them first (Render all)`)) {
         if (S.project !== project || S.loading || !project.pages.includes(page) ||
             !project.panels.includes(panel) || !page.frames.some(f => f.panelId === panel.id) ||
             !blank(panel) || panel.loc.id !== location || panel.storyPrompt !== prompt ||
-            (S.panelId === panel.id && (S.loc?.id !== location || S.layers.some(l => l.type !== "plate"))))
+            (S.panelId === panel.id && (S.loc?.id !== location || (!redo && S.layers.some(l => l.type !== "plate")))))
           throw Error("The page or shot changed. Stopped without overwriting it.");
       }
       check();
@@ -3910,15 +3911,17 @@ Cancel = render them first (Render all)`)) {
       const rating = panel.storyRating ?? "PG-13";
       const choice = override === "saved" ? (panel.storyModel || "auto") : override;
       const checkpoint = choice.startsWith("checkpoint:") ? choice.slice(11) : "";
-      if (!checkpoint && choice !== "auto" && choice !== "qwen" && choice !== "klein") throw Error("Unknown storyboard model.");
-      const recipe = choice === "klein" ? "story_klein" : references.length ? "story_cast" : choice === "qwen" ? "story_canvas" : "panel_background";
+      if (!checkpoint && choice !== "auto" && choice !== "qwen" && choice !== "klein" && !choice.startsWith("workflow:")) throw Error("Unknown storyboard model.");
+      const workflow = choice.startsWith("workflow:") ? choice.slice(9) : "";
+      const recipe = workflow ? "story_workflow" : choice === "klein" ? "story_klein" : references.length ? "story_cast" : choice === "qwen" ? "story_canvas" : "panel_background";
       const params = {location, prompt, seed, rating};
+      if (workflow) params.workflow = workflow;
       if (references.length) params.references = references;
       else if (recipe === "panel_background") {
         params.storyboard = true;
         if (checkpoint) params.checkpoint = checkpoint;
       }
-      const modelLabel = recipe === "story_klein" ? "FLUX.2 Klein" : recipe !== "panel_background" ? "Qwen Image Edit" : checkpoint || "Project default";
+      const modelLabel = workflow ? "Workflow " + workflow : recipe === "story_klein" ? "FLUX.2 Klein" : recipe !== "panel_background" ? "Qwen Image Edit" : checkpoint || "Project default";
       const im = await runRecipe(recipe, params, msg => onProgress(label + " · " + modelLabel + " · " + msg), label);
       if (!im.subfolder?.replaceAll("\\", "/").startsWith("comic_studio/layers"))
         throw Error("Restart ComfyUI with the updated storyboard recipe.");
@@ -3929,6 +3932,7 @@ Cancel = render them first (Render all)`)) {
       panel.storyModel = choice;
       const layer = {id:uid++, type:"panel", name:"Storyboard draft", visible:true, locked:true,
         imgUrl:im.url, seed, w:img.naturalWidth, h:img.naturalHeight, nChars:0};
+      if (redo) for (const l of S.panelId === panel.id ? S.layers : panel.layers) if (l.type === "panel") l.visible = false;
       if (S.panelId === panel.id) S.layers.push({...layer, img});
       else panel.layers.push(layer);
       save();
@@ -3943,7 +3947,7 @@ Cancel = render them first (Render all)`)) {
     return {done, total:jobs.length};
   }
 
-  window.CS = { renderStoryPage, S, $, api, status, hint, save, draw, fit, renderLayers, renderProps, runRecipe, renderLayer, pictureAsView, poseGallery, bwFields, wireBwFields, BW_DEF, poseFromPicture, charBox, figurePx, previewAngle, storePanel, setTool, ctx, reloadBank, resize, esc, renderPanelList, enableReorder, moveItem, renderFinish, layerIcon, layerKind, gizmoDraw };
+  window.CS = { renderStoryPage, openProject, S, $, api, status, hint, save, draw, fit, renderLayers, renderProps, runRecipe, renderLayer, pictureAsView, poseGallery, bwFields, wireBwFields, BW_DEF, poseFromPicture, charBox, figurePx, previewAngle, storePanel, setTool, ctx, reloadBank, resize, esc, renderPanelList, enableReorder, moveItem, renderFinish, layerIcon, layerKind, gizmoDraw };
   layoutSide(); toggleMinimap(mmOn); togglePanelList(LS.get("panelList", "1") === "1"); setTool("move");
   CS.ready = init().catch((e) => { status("error: " + e.message); console.error(e); });   // nav.js waits for it
 })();

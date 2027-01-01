@@ -107,3 +107,24 @@ test("checkpoint and Qwen selections route separately and overrides preserve cas
   assert.equal(next.jobs[1].checkpoint,"ink.safetensors");
   assert.equal(next.panels[1].storyModel,"checkpoint:ink.safetensors");
 });
+
+test("a saved ComfyUI workflow draws shots with and without cast",async()=>{
+  const {jobs,start,panels}=setup();
+  panels[0].storyCast=[{name:"Mara"}];
+  await start(undefined,"workflow:My style/night");
+  assert.deepEqual(jobs.map(j=>[j.recipe,j.workflow]),[["story_workflow","My style/night"],["story_workflow","My style/night"]]);
+  assert.deepEqual(jobs[0].references,panels[0].storyCast);
+  assert.equal(panels[1].storyModel,"workflow:My style/night");
+});
+test("redrawing one shot keeps its earlier picture hidden and leaves other shots alone",async()=>{
+  const {ctx,jobs,start,panels}=setup();
+  await start();
+  const run=vm.runInNewContext("("+render+")",ctx);
+  for(const id of ["a","b"]){
+    jobs.length=0;
+    assert.equal((await run("page",()=>{},()=>false,"saved",id)).done,1);
+    assert.deepEqual(jobs.map(j=>j.location),[id]);
+    assert.deepEqual(panels.find(p=>p.id===id).layers.map(l=>l.visible),[false,true]);
+  }
+  assert.equal(panels[2].layers.length,1);
+});

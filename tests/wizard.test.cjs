@@ -40,7 +40,7 @@ function open() {
   const S={project,mode:"page",bank:{characters:[]}};
   const CS={S,save(){},async reloadBank(){},async api(path){
     assert.equal(path,"/comic/api/story_models");
-    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[],kleinMissing:e.kleinMissing};
+    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[],kleinMissing:e.kleinMissing,workflows:e.workflows};
   }};
   const CSPages={
     storyPage(rows,rtl,name){if(name!=="Preview")(e.rows??=[]).push(...rows);return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
@@ -267,4 +267,17 @@ test("the speaker choice survives Back and page changes and reaches the saved sh
   e.accept=true;await e.add.click();
   assert.deepEqual(e.rows.map(r=>r.speaker),["right",undefined]);
   assert.equal(project.pages.length,2);
+});
+
+test("workflows saved in ComfyUI can be chosen, and broken ones say why",async()=>{
+  const {e,project}=open();
+  e.workflows=[{name:"My style",references:1},{name:"Old",problem:"has no Save Image node"}];
+  await e.reloadModels.click();
+  assert.ok(e.artModel.children.some(o=>o.value==="workflow:My style"));
+  assert.ok(!e.artModel.children.some(o=>o.value==="workflow:Old"));
+  assert.match(e.workflowInfo.textContent,/"Old" has no Save Image node/);
+  e.enter("The pilot sits.");e.toStyle.click();
+  e.artModel.value="workflow:My style";e.artModel.onchange();
+  await e.build.click();await e.add.click();
+  assert.equal(project.panels[0].storyModel,"workflow:My style");
 });

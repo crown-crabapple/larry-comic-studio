@@ -99,6 +99,7 @@
         <div class="line"><label class="grow">Render model<select id="artModel"></select></label>
         <button id="reloadModels">Refresh models</button></div>
         <small id="modelInfo"></small>
+        <small id="workflowInfo" style="white-space:pre-line" hidden></small>
       </div>
       <div class="box">
         <div class="line"><label class="grow">Format<select id="format"><option value="single">One page</option><option value="chapter">Chapter</option></select></label>
@@ -192,6 +193,10 @@
     if(id==="auto")return "Project default"+(inventory?" · "+inventory.default:"");
     if(id==="klein")return "FLUX.2 Klein 4B";
     if(id==="qwen")return "Qwen Image Edit 2511 · blank canvas (experimental)";
+    if(id.startsWith("workflow:")){
+      const n=inventory?.workflows?.find(w=>w.name===id.slice(9))?.references;
+      return "ComfyUI workflow · "+id.slice(9)+(n?" · needs "+n+" cast picture"+(n>1?"s":""):"");
+    }
     return id.slice(11);
   }
   function describeModels(){
@@ -199,8 +204,11 @@
       ?"Qwen missing "+inventory.missing.join(", ")+". "
       :"Shots with cast images use FLUX.2 Klein if you choose it, otherwise Qwen Image Edit. ")
       +(inventory?.kleinMissing?.length?"FLUX.2 Klein missing "+inventory.kleinMissing.join(", ")+". ":"");
+    const broken=(inventory?.workflows||[]).filter(w=>w.problem);
+    el("workflowInfo").hidden=!broken.length;
+    el("workflowInfo").textContent=broken.map(w=>"Workflow \""+w.name+"\" "+w.problem+".").join("\n");
     const hint=inventory?.checkpoints.length===1?"Only one checkpoint found. ":"";
-    el("modelInfo").textContent=note+hint+"Choose FLUX.2 Klein, an SDXL-compatible checkpoint or Qwen. Style is separate.";
+    el("modelInfo").textContent=note+hint+"Choose FLUX.2 Klein, an SDXL-compatible checkpoint, Qwen or a workflow saved in ComfyUI. Style is separate.";
     el("renderModelInfo").textContent=note+"Overrides apply to empty shots in this render only. Existing artwork stays unchanged.";
   }
   const kleinReady=()=>Array.isArray(inventory?.kleinMissing) && !inventory.kleinMissing.length;
@@ -210,6 +218,7 @@
       if(kleinReady())ids.push("klein");
       if(!inventory.missing.length)ids.push("qwen");
       for(const file of inventory.checkpoints)ids.push("checkpoint:"+file);
+      for(const w of inventory.workflows||[])if(!w.problem)ids.push("workflow:"+w.name);
     }
     for(const id of ["artModel","renderModel"]){
       // New stories start on FLUX.2 Klein when it is installed, until the author picks a model.
@@ -236,9 +245,10 @@
     fillModels();
     if(stage===3)progressInfo();
   }
-  function selectedModel(id){
-    const v=val(id);
+  function selectedModel(id){return usable(val(id));}
+  function usable(v){
     if(v==="auto" || v==="saved" || (v==="klein" && kleinReady()) || (v==="qwen" && inventory && !inventory.missing.length)
+       || (v.startsWith("workflow:") && inventory?.workflows?.some(w=>w.name===v.slice(9) && !w.problem))
        || (v.startsWith("checkpoint:") && inventory?.checkpoints.includes(v.slice(11))))return v;
     throw Error("Choose an available render model.");
   }
@@ -397,7 +407,7 @@
     el("renderTitle").textContent=group?.title || page.name;
     const ids=new Set(selected.flatMap(p=>p.frames.map(f=>f.panelId)));
     const models=new Set(project.panels.filter(p=>ids.has(p.id)&&p.storyPrompt)
-      .map(p=>p.storyCast?.length && p.storyModel!=="klein"?"Qwen Image Edit · cast":modelLabel(p.storyModel||"auto")));
+      .map(p=>p.storyCast?.length && p.storyModel!=="klein" && !p.storyModel?.startsWith("workflow:")?"Qwen Image Edit · cast":modelLabel(p.storyModel||"auto")));
     el("renderModel").options && (el("renderModel").options[0].textContent="Saved · "+[...models].join(", "));
     el("renderInfo").textContent=selected.length+" page(s) · "+sum("ready")+" of "+sum("total")+" frames with artwork";
     el("renderChapter").hidden=!group;
@@ -951,5 +961,58 @@
     el("renderStatus").textContent="";
     go(3);report("Added "+newPages.length+" page(s). Review or render when ready.");
   });
+  // The same steps for an AI assistant (assistant.js), with everything it sends checked first.
+  const castList=()=>{
+    const out=[];
+    for(const r of [...S.project?.panels.flatMap(p=>p.storyCast||[])||[],...S.bank.characters.filter(c=>!c.error).map(c=>({name:c.name,character:c.id}))])
+      if(!out.some(o=>norm(o.name)===norm(r.name)))out.push(r);
+    return out;
+  };
+  function assistantRow(s,refs){
+    const shot=String(s.prompt||"").replace(/\s+/g," ").trim(), text=String(s.text||"").trim(), type=s.type||"speech";
+    if(!shot || shot.length>500)throw Error("Each prompt needs 1 to 500 characters.");
+    if(text.length>90)throw Error("Keep lettering to 90 characters per shot.");
+    if(!types.includes(type))throw Error("Unknown balloon type.");
+    let speaker=s.speaker||"guess";
+    if(!["guess","left","right","main","off"].includes(speaker)){
+      const ref=refs.find(r=>norm(r.name)===norm(speaker));
+      if(!ref)throw Error('Speaker "'+speaker+'" is not in this shot\'s cast.');
+      speaker="cast:"+ref.name;
+    }
+    return {shot,text,type,refs,speaker};
+  }
+  async function addPage(spec,progress){
+    const target=S.project;
+    if(!target || S.loading)throw Error("Open a project first.");
+    if(!Array.isArray(spec.shots) || !spec.shots.length || spec.shots.length>6)throw Error("A page needs 1 to 6 shots.");
+    if(!guides[spec.rating||"PG-13"])throw Error("Unknown rating.");
+    await refreshModels();
+    const model=usable(spec.model||(kleinReady()?"klein":"auto")), known=castList();
+    if(model==="saved")throw Error("Choose a render model.");
+    const rows=spec.shots.map(s=>assistantRow(s,(s.cast||[]).slice(0,2).map(n=>{
+      const ref=known.find(r=>norm(r.name)===norm(n));
+      if(!ref)throw Error('Unknown cast name "'+n+'". Call get_studio for the names.');
+      return ref;
+    })));
+    const line=s=>String(s||"").replace(/\s+/g," ").trim().slice(0,1000);
+    const batch=Date.now().toString(36)+crypto.getRandomValues(new Uint16Array(1))[0].toString(36);
+    const {panels,newPages}=await preparePages(target,[{rows}],[line(spec.style)||"Western comic",line(spec.notes)].filter(Boolean).join("\n"),
+      !!spec.rtl,batch,"",pages.storyPage,data=>post("/comic/api/empty_location",data),progress||(()=>{}),spec.rating||"PG-13",model);
+    await CS.reloadBank();
+    if(target!==S.project || S.loading)throw Error("The project changed. Nothing was added.");
+    if(line(spec.name))newPages[0].name=line(spec.name).slice(0,80);
+    target.panels.push(...panels);target.pages.push(...newPages);
+    CS.save();
+    return newPages[0];
+  }
+  window.CSStory={addPage,cast:castList,row:assistantRow,speakerPlan,
+    async checkModel(v){await refreshModels();if(v==="saved")throw Error("Choose a render model.");return usable(v);},
+    async models(){
+      await refreshModels();
+      const ids=["auto",...(kleinReady()?["klein"]:[]),...(inventory && !inventory.missing.length?["qwen"]:[]),
+        ...(inventory?.checkpoints||[]).map(c=>"checkpoint:"+c),...(inventory?.workflows||[]).filter(w=>!w.problem).map(w=>"workflow:"+w.name)];
+      return {models:ids.map(id=>({id,label:modelLabel(id)})),default_model:kleinReady()?"klein":"auto",
+        workflows_with_problems:(inventory?.workflows||[]).filter(w=>w.problem)};
+    }};
   for (const key of ["print","booklet"]) bind(key,async () => {await pages.printStory(key==="booklet"); report("Choose Save as PDF in the print dialog.");});
 })();

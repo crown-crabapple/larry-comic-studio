@@ -1860,7 +1860,13 @@ def story_models():
                or name not in folder_paths.get_filename_list(kind)]
     return {"default": Bank(BANK_ROOT).project["generation"]["checkpoint"],
             "checkpoints": folder_paths.get_filename_list("checkpoints"), "missing": missing,
-            "kleinMissing": _klein_missing()}
+            "kleinMissing": _klein_missing(), "workflows": _workflows().saved()}
+
+
+def _workflows():
+    import importlib
+    import comfy_workflow
+    return importlib.reload(comfy_workflow)
 
 
 def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-13", checkpoint=None):
@@ -2066,6 +2072,34 @@ def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
     return {"prompt": G, "output_node": "out"}
 
 
+def story_workflow(workflow, location, prompt, references=None, seed=1, rating="PG-13"):
+    """Storyboard shot with a workflow saved in ComfyUI (see comfy_workflow.py)."""
+    from PIL import Image
+    bank, flow = Bank(BANK_ROOT), _workflows()
+    references = references or []
+    if not isinstance(references, list) or len(references) > 2:
+        raise ValueError("Choose at most two cast references per shot.")
+    if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
+        raise ValueError("Unknown panel location.")
+    profile = _story_rating(rating)
+    try:
+        found = flow.load(workflow)
+        with Image.open(bank.assemble_location(location)["plate"]) as plate:
+            size = plate.size
+        style, _, scene = prompt.partition("\n")
+        if not scene:
+            style, scene = "comic book", prompt
+        # As in story_klein: the word "panel" makes some models draw a page border.
+        scene = _re.sub(r"\n?single comic panel,[^\n]*", "", scene, flags=_re.I)
+        words = "\n".join((scene, "Natural poses, faces clear of the upper corners. " + profile["positive"],
+                           f"The view fills the entire frame from edge to edge, like a film still, drawn as {style.lower()} artwork."))
+        return flow.fill(found, words, profile["negative"], size, seed,
+                         [_story_image(r, bank) for r in references[:len(found["references"])]],
+                         f"comic_studio/layers/{location}_workflow")
+    except flow.WorkflowError as e:
+        raise ValueError(f'Workflow "{workflow}" {e}.') from e
+
+
 def story_people(filename, subfolder="", type="output"):
     """Find faces and people in a finished picture. Each one comes back as its own mask picture."""
     path = "/".join(filter(None, (subfolder.replace("\\", "/"), filename)))
@@ -2086,5 +2120,6 @@ def story_people(filename, subfolder="", type="output"):
 
 RECIPES["story_people"] = story_people
 RECIPES["story_klein"] = story_klein
+RECIPES["story_workflow"] = story_workflow
 RECIPES["story_canvas"] = story_canvas
 RECIPES["story_cast"] = story_cast

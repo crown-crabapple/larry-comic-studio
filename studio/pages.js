@@ -497,6 +497,25 @@
 
   function drawThumb(g, k) { const p = page(); if (p) drawPage(g, p, k, 0, 0, false); }   // minimap
 
+  function balloon(p, f, row, rtl) {
+    // Size short dialogue to a corner instead of covering the center of the frame.
+    const w = f.w * Math.min(.81, .32 + .073 * Math.sqrt(row.text.length));
+    const x = rtl ? f.x + f.w - w - 24 : f.x + 24, y = f.y + 24;
+    const maxH = Math.min(350, f.h * .42);
+    const ctx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+    let size=10, h;
+    for (;size>=5;size--) {
+      const px=size*p.dpi/72;
+      if(ctx)ctx.font=(row.type==="shout"?"bold ":"")+px+"px Arial";
+      const lines=ctx?wrapLines(ctx,row.text,w*.72):[row.text];
+      h=px*(1.18*lines.length+1.15);
+      if(size===5 || (h<=maxH && (!ctx || lines.every(line=>ctx.measureText(line).width<=w*.72))))break;
+    }
+    h=Math.min(maxH,h);
+    return { id: puid++, auto: true, type: row.type, text: row.text, ...(row.speaker ? { speaker: row.speaker } : {}), x, y, w, h, size, font: "Arial",
+      tail: { x: x + w * (rtl ? .7 : .3), y: y + h + 70 } };
+  }
+
   // Larry Comic Studio, 2026-12-31. Keep native IDs, layout and export drawing.
   function storyPage(rows, rtl, name) {
     bumpIds();
@@ -507,22 +526,7 @@
       const f = p.frames[i];
       f.panelId = row.id;
       if (!row.text) return;
-      // Size short dialogue to a corner instead of covering the center of the frame.
-      const w = f.w * Math.min(.81, .32 + .073 * Math.sqrt(row.text.length));
-      const x = rtl ? f.x + f.w - w - 24 : f.x + 24, y = f.y + 24;
-      const maxH = Math.min(350, f.h * .42);
-      const ctx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-      let size=10, h;
-      for (;size>=5;size--) {
-        const px=size*p.dpi/72;
-        if(ctx)ctx.font=(row.type==="shout"?"bold ":"")+px+"px Arial";
-        const lines=ctx?wrapLines(ctx,row.text,w*.72):[row.text];
-        h=px*(1.18*lines.length+1.15);
-        if(size===5 || (h<=maxH && (!ctx || lines.every(line=>ctx.measureText(line).width<=w*.72))))break;
-      }
-      h=Math.min(maxH,h);
-      p.bubbles.push({ id: puid++, auto: true, type: row.type, text: row.text, ...(row.speaker ? { speaker: row.speaker } : {}), x, y, w, h, size, font: "Arial",
-        tail: { x: x + w * (rtl ? .7 : .3), y: y + h + 70 } });
+      p.bubbles.push(balloon(p, f, row, rtl));
     });
     return p;
   }
@@ -587,6 +591,6 @@
     return c;
   }
 
-  window.CSPages = { pageStatus, bookCanvas, selectPage, updatePageBw, storyPage, printStory, draw, drawThumb, size, mousedown, mousemove, mouseup, deleteSel, renderLayers, renderProps, setMode, renderPageBar, ensurePage, renderList, addPage, renamePage, dupPage, deletePage };
+  window.CSPages = { pageStatus, bookCanvas, selectPage, updatePageBw, storyPage, balloon: (...a) => { bumpIds(); return balloon(...a); }, printStory, draw, drawThumb, size, mousedown, mousemove, mouseup, deleteSel, renderLayers, renderProps, setMode, renderPageBar, ensurePage, renderList, addPage, renamePage, dupPage, deletePage };
   wire();
 })();

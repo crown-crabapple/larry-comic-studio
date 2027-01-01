@@ -148,5 +148,5 @@
       throw Error("No room for a tail here. Move the balloon away from the face.");
     return people.heads.length;
   }
-  window.CSBalloons = { heads, order, tail, place, outside, onPage, aimPanel, aimOne, speaks };
+  window.CSBalloons = { heads, order, tail, place, outside, onPage, aimPanel, aimOne, speaks, frameOf };
 })();

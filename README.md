@@ -59,6 +59,33 @@ After drafting, check the **In shot** boxes. Names in the shot suggest the cast,
 
 Pictures selected here are stored in ComfyUI’s `input/larry_cast` directory. The project records relative filenames or bank IDs and optional book and entry IDs. Transfer that folder and bank separately when moving a project. Removing a name from the roster leaves existing panels and files intact. The separate **AI reference** control sends its image to your configured writing model when you choose **Revise with AI**.
 
+### Draw with your own ComfyUI workflows
+
+Save a workflow in ComfyUI and it appears under **Render model** in the storyboard as **ComfyUI workflow · name**. Choose **Refresh models** if the wizard is already open. For each shot the studio fills in the prompt, the frame's shape at the workflow's own pixel count, the seed and the rating's words to avoid. The saved file never changes.
+
+The right nodes are usually found by following the graph. If not, the wizard says why. Give the node one of these titles in ComfyUI (double-click its title), then save the workflow again:
+
+| Node title | Use |
+| --- | --- |
+| Comic prompt | The text node for the shot. Write `{prompt}` inside your own text to keep words around it, such as a LoRA trigger. |
+| Comic negative | The text node for things to avoid |
+| Comic reference 1, Comic reference 2 | Load Image nodes that take the shot's cast pictures. Every shot then needs that many. |
+| Comic output | The Save Image node to use when there are several |
+
+Workflows that need missing nodes or model files are listed with the reason. Workflows with paid partner nodes are refused, so a page cannot spend credits. Normal saved workflows are converted with `comfy-cli`, which comes with ComfyUI Desktop. Without it, use **File → Export (API)** and save that file in `user/default/workflows`.
+
+### Let AI apps make pages (MCP)
+
+`larry_comic_mcp.py` is a local [MCP](https://modelcontextprotocol.io) server for AI apps that can start one, such as Claude Code, Claude Desktop and Codex. Restart ComfyUI once after installing this version.
+
+1. Open **Connections → AI assistants (MCP)** and turn access on. It is off by default, and the choice is kept in that browser.
+2. Open **Connect an AI app**, copy the settings into the app's MCP configuration and restart the app. The settings include ComfyUI's own MCP server when it is installed, so the same assistant can build a workflow and then use it for comic pages.
+3. Keep Comic Studio open. The assistant works in that tab, and you see each change.
+
+An assistant can open and create projects, add pages, change storyboard shots and lettering, draw and redraw shots, look at pages and save new workflows. It has no tool to delete pages or artwork, or to replace a saved workflow. A redrawn shot keeps its earlier picture as a hidden layer. It cannot change anything while you have a window such as the storyboard open. What the assistant reads goes to its AI provider. The link only accepts requests from this computer. Any program on this computer can use it while access is on.
+
+If ComfyUI uses another port, set `LARRY_COMIC_URL` in the app's MCP settings, for example `http://127.0.0.1:8000`.
+
 ### Optional configuration
 
 Open **Connections** in the top bar at http://127.0.0.1:8188/comic. You can configure either service independently. Both are optional.
