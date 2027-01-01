@@ -33,7 +33,7 @@ bank = MagicMock()
 bank.project = {"prompt": {"quality_pos": "quality", "quality_neg": "blur"}}
 bank.assemble_location.return_value = {"plate": None}
 bank.location_ids.return_value = ["loc"]
-recipe = extract(recipes, {"_story_rating", "panel_background", "story_cast"},
+recipe = extract(recipes, {"_story_rating", "panel_background", "story_cast", "story_canvas", "story_models"},
                  Bank=lambda _: bank, BANK_ROOT="", _story_image=lambda ref, b: "example")
 image = MagicMock()
 image.open.return_value.__enter__.return_value.size = (512, 512)
@@ -59,3 +59,33 @@ with patch.dict(sys.modules, modules):
     else:
         raise AssertionError("Unknown profile accepted")
 print("PASS all audience targets for AI writing, background and cast rendering")
+
+models = {"unet_gguf": ["edit.gguf"], "vae": ["vae"], "text_encoders": ["clip"],
+          "loras": ["speed"], "checkpoints": ["base", "ink.safetensors"]}
+bank.project["generation"] = {"checkpoint": "base"}
+modules["folder_paths"] = SimpleNamespace(folder_names_and_paths=models, get_filename_list=models.get)
+with patch.dict(sys.modules, modules):
+    import runpy
+    modules["creator"].queue = None
+    edit = runpy.run_path(str(recipes.parent / "qwen_edit.py"))
+    modules["qwen_edit"].edit_graph = edit["edit_graph"]
+    modules["qwen_edit"].QWEN = dict(unet_gguf="edit.gguf", clip="clip", vae="vae", lightning={4:"speed"})
+    assert recipe.story_models() == {"default":"base", "checkpoints":models["checkpoints"], "missing":[]}
+    models["vae"].clear()
+    assert recipe.story_models()["missing"] == ["vae"]
+    canvas = recipe.story_canvas("loc", "city", rating="PG")["prompt"]
+    assert canvas["canvas"]["class_type"] == "EmptyImage"
+    assert canvas["11"]["inputs"]["image"] == ["canvas", 0]
+    assert "city" in canvas["20"]["inputs"]["prompt"]
+    assert profiles["PG"]["guide"] in canvas["20"]["inputs"]["prompt"]
+    assert canvas["33"]["inputs"]["filename_prefix"].startswith("comic_studio/layers/")
+    for name in (None, "ink.safetensors"):
+        graph = recipe.panel_background("loc", storyboard=True, checkpoint=name)["prompt"]
+        assert graph["ck"]["inputs"]["ckpt_name"] == (name or ["set", 0])
+    try:
+        recipe.panel_background("loc", storyboard=True, checkpoint="missing.safetensors")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Unavailable checkpoint accepted")
+print("PASS model inventory, Qwen canvas graph, checkpoint selection and missing files")

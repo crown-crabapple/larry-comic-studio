@@ -15,7 +15,7 @@ function setup() {
     Image:class { async decode(){} },
     async runRecipe(name,opt){jobs.push({...opt,recipe:name});return {subfolder:"comic_studio\\layers",url:"/view?shot="+opt.location}}};
   const run=vm.runInNewContext("("+render+")",ctx);
-  return {ctx,panels,jobs,start:(stop=()=>false)=>run("page",()=>{},stop)};
+  return {ctx,panels,jobs,start:(stop=()=>false,model)=>run("page",()=>{},stop,model)};
 }
 test("one job per blank shot, preserves existing art, supports active shot",async()=>{
   const {jobs,start,panels}=setup();
@@ -76,4 +76,20 @@ test("both render paths receive saved ratings and legacy shots default to PG-13"
   const old=setup();
   await old.start();
   assert.equal(old.jobs[0].rating,"PG-13");
+});
+
+test("checkpoint and Qwen selections route separately and overrides preserve cast",async()=>{
+  const {panels,start,jobs}=setup();
+  panels[0].storyModel="checkpoint:ink.safetensors";
+  panels[1].storyModel="qwen";
+  await start();
+  assert.equal(jobs[0].checkpoint,"ink.safetensors");
+  assert.equal(jobs[1].recipe,"story_canvas");
+  const next=setup();
+  next.panels[0].storyCast=[{name:"Mara"}];
+  await next.start(undefined,"checkpoint:ink.safetensors");
+  assert.equal(next.jobs[0].recipe,"story_cast");
+  assert.equal(next.jobs[0].checkpoint,undefined);
+  assert.equal(next.jobs[1].checkpoint,"ink.safetensors");
+  assert.equal(next.panels[1].storyModel,"checkpoint:ink.safetensors");
 });

@@ -3882,7 +3882,7 @@ Cancel = render them first (Render all)`)) {
 
   S.mode = "panel";
   // Render one at a time to keep VRAM use bounded and make interrupted pages resumable.
-  async function renderStoryPage(pageId, onProgress, stopped) {
+  async function renderStoryPage(pageId, onProgress, stopped, override="saved") {
     const project = S.project;
     const page = project?.pages.find(p => p.id === pageId);
     if (!page || S.loading) throw Error("Select a storyboard page in Page mode first.");
@@ -3908,15 +3908,25 @@ Cancel = render them first (Render all)`)) {
       onProgress(label);
       const references = panel.storyCast || [];
       const rating = panel.storyRating ?? "PG-13";
-      const im = await runRecipe(references.length ? "story_cast" : "panel_background",
-        references.length ? {location, prompt, seed, references, rating} : {location, prompt, seed, storyboard:true, rating},
-        msg => onProgress(label + " · " + msg), label);
+      const choice = override === "saved" ? (panel.storyModel || "auto") : override;
+      const checkpoint = choice.startsWith("checkpoint:") ? choice.slice(11) : "";
+      if (!checkpoint && choice !== "auto" && choice !== "qwen") throw Error("Unknown storyboard model.");
+      const recipe = references.length ? "story_cast" : choice === "qwen" ? "story_canvas" : "panel_background";
+      const params = {location, prompt, seed, rating};
+      if (references.length) params.references = references;
+      else if (recipe === "panel_background") {
+        params.storyboard = true;
+        if (checkpoint) params.checkpoint = checkpoint;
+      }
+      const modelLabel = recipe !== "panel_background" ? "Qwen Image Edit" : checkpoint || "Project default";
+      const im = await runRecipe(recipe, params, msg => onProgress(label + " · " + modelLabel + " · " + msg), label);
       if (!im.subfolder?.replaceAll("\\", "/").startsWith("comic_studio/layers"))
         throw Error("Restart ComfyUI with the updated storyboard recipe.");
       const img = new Image();
       img.src = im.url;
       await img.decode();
       check();
+      panel.storyModel = choice;
       const layer = {id:uid++, type:"panel", name:"Storyboard draft", visible:true, locked:true,
         imgUrl:im.url, seed, w:img.naturalWidth, h:img.naturalHeight, nChars:0};
       if (S.panelId === panel.id) S.layers.push({...layer, img});

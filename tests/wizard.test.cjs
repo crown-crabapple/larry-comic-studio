@@ -38,7 +38,10 @@ function open() {
   for(const id of ["openStory","fieldset","fieldset output"])e[id]=new Element();
   const project={name:"Test",panels:[],pages:[]};
   const S={project,mode:"page",bank:{characters:[]}};
-  const CS={S,save(){},async reloadBank(){}};
+  const CS={S,save(){},async reloadBank(){},async api(path){
+    assert.equal(path,"/comic/api/story_models");
+    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[]};
+  }};
   const CSPages={
     storyPage(rows,rtl,name){return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
     pageStatus(p){return {total:p.frames.length,ready:0,pending:p.frames};},
@@ -199,4 +202,23 @@ test("all five audience guides agree with the render profiles",async()=>{
     e.rating.value=rating;e.rating.onchange();await e.copyAI.click();
     assert.ok(e.copied.includes(profiles[rating].guide));
   }
+});
+
+test("available models refresh, persist on shots and stay separate from art direction",async()=>{
+  const {e,project}=open();
+  await e.reloadModels.click();
+  assert.equal(e.artModel.value,"auto");
+  assert.ok(e.artModel.children.some(o=>o.value==="qwen"));
+  e.missing=["vae"];
+  await e.reloadModels.click();
+  assert.ok(!e.artModel.children.some(o=>o.value==="qwen"));
+  e.enter("The pilot sits.");e.toStyle.click();
+  e.artModel.value="checkpoint:ink.safetensors";
+  e.style.value="Graphic novel";
+  await e.build.click();
+  await e.add.click();
+  assert.equal(project.panels[0].storyModel,"checkpoint:ink.safetensors");
+  assert.match(project.panels[0].storyPrompt,/Graphic novel/);
+  assert.doesNotMatch(project.panels[0].storyPrompt,/safetensors/);
+  assert.equal(e.renderModel.value,"saved");
 });

@@ -1284,6 +1284,11 @@ def _recipes():
     return importlib.reload(recipes)
 
 
+@R.get("/comic/api/story_models")
+async def studio_story_models(request):
+    return web.json_response(_recipes().story_models(), headers={"Cache-Control": "no-store"})
+
+
 @R.post("/comic/api/recipe/{name}")
 async def studio_recipe(request):
     """Build a ComfyUI job from a recipe; the app posts the returned graph to /prompt itself."""

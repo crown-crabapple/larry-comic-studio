@@ -1839,7 +1839,18 @@ def _story_rating(rating):
     return profiles[rating]
 
 
-def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-13"):
+def story_models():
+    import folder_paths
+    from qwen_edit import QWEN
+    required = [("unet_gguf", QWEN["unet_gguf"]), ("text_encoders", QWEN["clip"]),
+                ("vae", QWEN["vae"]), ("loras", QWEN["lightning"][4].replace("/", os.sep))]
+    missing = [name for kind, name in required if kind not in folder_paths.folder_names_and_paths
+               or name not in folder_paths.get_filename_list(kind)]
+    return {"default": Bank(BANK_ROOT).project["generation"]["checkpoint"],
+            "checkpoints": folder_paths.get_filename_list("checkpoints"), "missing": missing}
+
+
+def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-13", checkpoint=None):
     """Empty panels (BACKLOG 37): a background from a prompt at the panel's size, in the app's style (Illustrious,
     ~30 s). Big panels render at ~1 MP and are scaled up. Saved to output/comic_studio/views/ (then
     POST /comic/api/empty_location/<id>/background makes it the panel's location picture)."""
@@ -1851,6 +1862,10 @@ def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-1
     k = min(1.0, (1.15e6 / (W * H)) ** 0.5)
     w, h = max(512, int(W * k) // 64 * 64), max(512, int(H * k) // 64 * 64)
     p = b.project["prompt"]
+    if checkpoint is not None:
+        import folder_paths
+        if not storyboard or not isinstance(checkpoint, str) or checkpoint not in folder_paths.get_filename_list("checkpoints"):
+            raise ValueError("Selected checkpoint is unavailable. Refresh the render model list.")
     if storyboard:
         profile = _story_rating(rating)
         positive = ", ".join(filter(None, (p["quality_pos"], profile["positive"], prompt)))
@@ -1858,7 +1873,7 @@ def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-1
                                            "text, watermark, speech bubble, lettering, comic grid")))
     G = {
         "set": {"class_type": "ComicPanelSettings", "inputs": {"aspect": "portrait"}},
-        "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ["set", 0]}},
+        "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint or ["set", 0]}},
         "cl": {"class_type": "CLIPSetLastLayer", "inputs": {"clip": ["ck", 1], "stop_at_clip_layer": ["set", 7]}},
         "po": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["cl", 0], "text":
                (positive if storyboard else
@@ -1956,4 +1971,26 @@ def story_cast(location, prompt, references, seed=1, rating="PG-13"):
     return {"prompt": graph, "output_node": "33"}
 
 
+def story_canvas(location, prompt, seed=1, rating="PG-13"):
+    """Use the existing Qwen Edit recipe with an empty canvas instead of a cast photo."""
+    from PIL import Image
+    from qwen_edit import edit_graph
+    bank = Bank(BANK_ROOT)
+    if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
+        raise ValueError("Unknown panel location.")
+    with Image.open(bank.assemble_location(location)["plate"]) as plate:
+        w, h = plate.size
+    scale = min(1, (720896 / (w * h)) ** .5)
+    width, height = (max(256, round(v * scale / 16) * 16) for v in (w, h))
+    guide = _story_rating(rating)["guide"]
+    instruction = (f"Paint over the entire blank canvas with a single finished comic illustration. {guide} "
+                   f"Follow this art direction and scene: {prompt}. No border, text or lettering.")
+    graph = edit_graph(instruction, ["canvas", 0], size=(width, height), seed=int(seed), steps=4,
+                       prefix=f"comic_studio/layers/{location}_canvas")
+    graph["canvas"] = {"class_type": "EmptyImage", "inputs": {
+        "width": width, "height": height, "batch_size": 1, "color": 0xFFFFFF}}
+    return {"prompt": graph, "output_node": "33"}
+
+
+RECIPES["story_canvas"] = story_canvas
 RECIPES["story_cast"] = story_cast

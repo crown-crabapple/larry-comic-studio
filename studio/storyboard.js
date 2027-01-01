@@ -95,6 +95,11 @@
     <section data-stage="1">
       <h3>Plan the artwork</h3>
       <div class="box">
+        <div class="line"><label class="grow">Render model<select id="artModel"></select></label>
+        <button id="reloadModels">Refresh models</button></div>
+        <small id="modelInfo"></small>
+      </div>
+      <div class="box">
         <div class="line"><label class="grow">Format<select id="format"><option value="single">One page</option><option value="chapter">Chapter</option></select></label>
         <label class="grow">Panels per page<select id="count"></select></label>
         <label class="grow" id="paceLabel">Words per shot<select id="pace"><option>25</option><option selected>50</option><option>90</option></select></label></div>
@@ -138,6 +143,11 @@
     <section data-stage="3">
       <h3 id="renderTitle">Render your pages</h3>
       <div class="box">
+        <div class="line"><label class="grow">Render model for empty shots<select id="renderModel"></select></label>
+        <button id="refreshModels">Refresh models</button></div>
+        <small id="renderModelInfo"></small>
+      </div>
+      <div class="box">
         <strong id="renderInfo"></strong><progress id="artProgress" max="1" value="0"></progress>
         <div class="line"><button id="renderShots" class="primary">Render empty shots on page</button><button id="renderChapter">Render chapter</button></div>
         <small>Only empty storyboard shots are queued. Existing artwork is preserved. Keep this tab open during rendering.</small>
@@ -171,10 +181,62 @@
   el("rating").value="PG-13";
   options("language", Object.keys(languages));
   options("count", [1,2,3,4,5,6]); el("count").value = 4;
-  options("style", ["Manga","Western comic","Anime","Sketch","Watercolor","Graphic novel"]);
+  options("style", ["Western comic","Graphic novel","Painterly science fiction","Realistic ink illustration","Watercolor","Sketch","Manga","Anime"]);
   options("tone", ["Dramatic","Playful","Suspenseful","Warm","Noir"]);
   options("palette", ["Monochrome","Vibrant","Muted","Pastel","Warm","Cool"]);
   let project, origin, recognition;
+  let inventory=null, modelRequest=0, inventoryError="";
+  function modelLabel(id){
+    if(id==="saved")return "Use each shot’s saved model";
+    if(id==="auto")return "Project default"+(inventory?" · "+inventory.default:"");
+    if(id==="qwen")return "Qwen Image Edit 2511 · blank canvas (experimental)";
+    return id.slice(11);
+  }
+  function describeModels(){
+    const note=inventoryError || (inventory?.missing.length
+      ?"Qwen missing "+inventory.missing.join(", ")+". "
+      :"Cast images always use Qwen Image Edit. Uncheck them to use a checkpoint for that shot. ");
+    const hint=inventory?.checkpoints.length===1?"Only one checkpoint found. ":"";
+    el("modelInfo").textContent=note+hint+"Choose an SDXL-compatible checkpoint or Qwen. Style is separate.";
+    el("renderModelInfo").textContent=note+"Overrides apply to empty shots in this render only. Existing artwork stays unchanged.";
+  }
+  function fillModels(){
+    const ids=["auto"];
+    if(inventory){
+      if(!inventory.missing.length)ids.push("qwen");
+      for(const file of inventory.checkpoints)ids.push("checkpoint:"+file);
+    }
+    for(const id of ["artModel","renderModel"]){
+      const menu=el(id), prev=menu.value, values=id==="renderModel"?["saved",...ids]:ids.slice();
+      const stale=prev && !values.includes(prev);
+      if(stale)values.push(prev);
+      menu.replaceChildren(...values.map(v=>new Option((stale && v===prev?"Unavailable · ":"")+modelLabel(v),v)));
+      menu.value=prev || values[0];
+    }
+    describeModels();
+  }
+  async function refreshModels(){
+    const seq=++modelRequest;
+    try{
+      const result=await CS.api("/comic/api/story_models");
+      if(seq!==modelRequest)return;
+      if(!Array.isArray(result.checkpoints)||!Array.isArray(result.missing))throw Error("Invalid model list");
+      inventory=result;inventoryError="";
+    }catch{
+      if(seq!==modelRequest)return;
+      inventoryError="Model list unavailable. Restart ComfyUI and refresh models. ";
+    }
+    fillModels();
+    if(stage===3)progressInfo();
+  }
+  function selectedModel(id){
+    const v=val(id);
+    if(v==="auto" || v==="saved" || (v==="qwen" && inventory && !inventory.missing.length)
+       || (v.startsWith("checkpoint:") && inventory?.checkpoints.includes(v.slice(11))))return v;
+    throw Error("Choose an available render model.");
+  }
+  el("reloadModels").onclick=el("refreshModels").onclick=refreshModels;
+  fillModels();
   const fields = dialog.querySelector("fieldset");
   function bind(id, fn, event="click") {
     el(id).addEventListener(event, async () => {
@@ -325,6 +387,10 @@
     const sum=k=>stats.reduce((s,a)=>s+a[k],0);
     el("artProgress").max=sum("total")||1; el("artProgress").value=sum("ready");
     el("renderTitle").textContent=group?.title || page.name;
+    const ids=new Set(selected.flatMap(p=>p.frames.map(f=>f.panelId)));
+    const models=new Set(project.panels.filter(p=>ids.has(p.id)&&p.storyPrompt)
+      .map(p=>p.storyCast?.length?"Qwen Image Edit · cast":modelLabel(p.storyModel||"auto")));
+    el("renderModel").options && (el("renderModel").options[0].textContent="Saved · "+[...models].join(", "));
     el("renderInfo").textContent=selected.length+" page(s) · "+sum("ready")+" of "+sum("total")+" frames with artwork";
     el("renderChapter").hidden=!group;
     el("renderChapter").disabled=!stats.some(a=>a.pending.length);
@@ -350,6 +416,7 @@
     el("toStyle").hidden=n!==0; el("build").hidden=n!==1; el("add").hidden=n!==2;
     el("back").hidden=n===0 || (n===3 && (appended || !draftExists()));
     el("renderStrip").hidden=n!==3;
+    if(n===3)el("renderModel").value="saved";
     if(n===0)sourceSummary();
     if(n===1)estimate();
     if(n===2)preview();
@@ -374,7 +441,7 @@
     });
     el("pageInfo").textContent=chapter?"Page "+(current+1)+" of "+chapter.pages.length:"Single page";
     el("excerpt").textContent=chapter?chapter.pages[current].excerpt:val("source");
-    el("castSummary").textContent=n+" shots · "+(rtl()?"Right to left":"Left to right")+" · "+val("style")+" · "+val("rating")+(roster.length?"":" · No cast images. Repeat appearance and location in each shot for continuity.");
+    el("castSummary").textContent=n+" shots · "+(rtl()?"Right to left":"Left to right")+" · "+val("style")+" · "+val("rating")+" · "+modelLabel(val("artModel"))+(roster.length?"":" · No cast images. Repeat appearance and location in each shot for continuity.");
   }
   function clearStory(){
     if(!appended && (draftExists() || val("source")) && !confirm("Discard this draft? Saved pages will stay in your project."))return;
@@ -549,14 +616,14 @@
     return done;
   }
 
-  async function preparePages(project, groups, style, rtl, batch, title, makePage, createLocation, progress, rating="PG-13") {
+  async function preparePages(project, groups, style, rtl, batch, title, makePage, createLocation, progress, rating="PG-13", model="auto") {
     const newPages = [], panels = [];
     const total = groups.reduce((n,g) => n + g.rows.length,0);
     for (const [i,group] of groups.entries()) {
       const rows = group.rows.map(r => {
         const id = "p"+batch+"_"+panels.length.toString(36);
         panels.push({id, name:"Shot "+(project.panels.length+panels.length+1), layers:[],
-          storyCast:r.refs, storyRating:rating, storyPrompt:[style,r.shot,"Single comic panel, natural poses, faces clear of upper corners, no text or lettering"].filter(Boolean).join("\n")});
+          storyCast:r.refs, storyRating:rating, storyModel:model, storyPrompt:[style,r.shot,"Single comic panel, natural poses, faces clear of upper corners, no text or lettering"].filter(Boolean).join("\n")});
         return {...r,id};
       });
       const page = makePage(rows,rtl,title ? title+" · "+(i+1) : "Story "+(project.pages.length+1));
@@ -650,14 +717,16 @@
     el("stopShots").disabled = false;
     el("stopShots").textContent = "Stop after this shot";
     try {
+      const override=selectedModel("renderModel");
+      const render=(id,update,stop)=>CS.renderStoryPage(id,update,stop,override);
       if (all) {
         const targets = chapterJobs(project,S.pageId);
         if (!confirm("Render remaining empty shots across "+targets.length+" pages of "+targets[0].storyChapter.title+"?")) return;
         CS.storePanel();
-        const done = await renderBatch(project,targets,CS.renderStoryPage,progress,()=>stopRequested);
+        const done = await renderBatch(project,targets,render,progress,()=>stopRequested);
         return progress((stopRequested ? "Stopped. " : "")+"Rendered "+done+" shots. Existing layers preserved.");
       }
-      const result = await CS.renderStoryPage(S.pageId, progress, () => stopRequested);
+      const result = await render(S.pageId, progress, () => stopRequested);
       progress("Rendered " + result.done + " of " + result.total + " empty shots. Close to review.");
     } catch (e) { progress(e.message || "Render failed. Retry to resume."); }
     finally {
@@ -676,6 +745,7 @@
       project = S.project; origin = null; linkedEntry = null;
       resetExchange();
       el("rating").value="PG-13";
+      el("artModel").value="auto";
       stage=0; imported=null; built=null; appended=false;
       el("chapterName").value=""; el("format").value="single";
       roster = [];
@@ -693,6 +763,8 @@
     el("renderStatus").textContent = "";
     dialog.showModal();
     el("projectLabel").textContent=project.name;
+    el("renderModel").value="saved";
+    refreshModels();
     go(stage===3 && !project.pages.length?0:stage);
   };
   async function post(url, body) {
@@ -820,7 +892,7 @@
     const style = [["style","tone","palette"].map(val).join(", "),val("cast")].filter(Boolean).join("\n");
     const batch = Date.now().toString(36)+crypto.getRandomValues(new Uint16Array(1))[0].toString(36);
     const {panels,newPages} = await preparePages(project,groups,style,["Arabic","Urdu"].includes(val("language")),
-      batch,chapter?.title,pages.storyPage,data=>post("/comic/api/empty_location",data),report,val("rating"));
+      batch,chapter?.title,pages.storyPage,data=>post("/comic/api/empty_location",data),report,val("rating"),selectedModel("artModel"));
     await CS.reloadBank();
     if (project !== S.project || S.loading) throw Error("Project changed. Nothing appended.");
     project.panels.push(...panels); project.pages.push(...newPages); S.pageId = newPages[0].id;

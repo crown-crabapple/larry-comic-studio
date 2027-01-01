@@ -10,6 +10,14 @@ Install this fork **in place of** the upstream custom node using the installatio
 4. **Render** — After appending, render immediately or choose **Edit page**. To resume later, select a page and open **Story to page → Render**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page → Render** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
+### Choose the artwork model
+
+Open **Story to page → Cast & style → Render model**. The project default follows the checkpoint configured in the bank. Select a filename to pin a particular installed checkpoint to the new shots, or choose **Qwen Image Edit 2511 · blank canvas** for an experimental illustration from a white canvas. The Qwen option requires the GGUF loader, edit weights, encoder, VAE and four-step Lightning adapter. Shots with checked cast images always use Qwen with those images. Uncheck them in Storyboard to use a checkpoint for that shot.
+
+**Style** supplies wording for the prompt. The default is Western comic. **Render model** chooses the actual artwork pipeline. Use an SDXL-compatible full checkpoint with the existing SDXL settings. The list comes from ComfyUI and includes files that may require other workflows. After installing a checkpoint in ComfyUI's models/checkpoints directory, choose **Refresh models**. No model is downloaded by the wizard.
+
+In **Render**, leave the saved models selected or override them for the empty shots in a page or chapter run. Successful renders save the choice on the shot. The dashboard follows saved choices. Older shots without a selection use the project default. Existing layers are preserved.
+
 ### Copy a prompt for another AI
 
 In **Cast & style**, set the panel count, visual notes and audience, then choose **Copy AI prompt**. Paste it into your preferred AI, copy the numbered reply back into **Paste AI storyboard** and click **Import AI shots**. You can use this with a long scene even if local splitting is unavailable. A chapter uses the planned shot counts and a line containing only `***` between pages. In **Storyboard**, copying and importing applies to the current page only. Check the cast matches after importing.
