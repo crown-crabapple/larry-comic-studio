@@ -3881,7 +3881,52 @@ Cancel = render them first (Render all)`)) {
   window.addEventListener("resize", () => { layoutSide(); resize(); });
 
   S.mode = "panel";
-  window.CS = { S, $, api, status, hint, save, draw, fit, renderLayers, renderProps, runRecipe, renderLayer, pictureAsView, poseGallery, bwFields, wireBwFields, BW_DEF, poseFromPicture, charBox, figurePx, previewAngle, storePanel, setTool, ctx, reloadBank, resize, esc, renderPanelList, enableReorder, moveItem, renderFinish, layerIcon, layerKind, gizmoDraw };
+  // Render one at a time to keep VRAM use bounded and make interrupted pages resumable.
+  async function renderStoryPage(pageId, onProgress, stopped) {
+    const project = S.project;
+    const page = project?.pages.find(p => p.id === pageId);
+    if (!page || S.loading) throw Error("Select a storyboard page in Page mode first.");
+    storePanel();
+    const blank = p => p?.storyPrompt && p.loc?.id && !p.layers.length;
+    const jobs = [...new Set(page.frames.map(f => f.panelId))]
+      .map(id => project.panels.find(p => p.id === id)).filter(blank);
+    if (!jobs.length) throw Error("No empty storyboard shots on this page. Existing layers are preserved.");
+    let done = 0;
+    for (const panel of jobs) {
+      if (stopped()) break;
+      const location = panel.loc.id, prompt = panel.storyPrompt;
+      function check() {
+        if (S.project !== project || S.loading || !project.pages.includes(page) ||
+            !project.panels.includes(panel) || !page.frames.some(f => f.panelId === panel.id) ||
+            !blank(panel) || panel.loc.id !== location || panel.storyPrompt !== prompt ||
+            (S.panelId === panel.id && (S.loc?.id !== location || S.layers.some(l => l.type !== "plate"))))
+          throw Error("The page or shot changed. Stopped without overwriting it.");
+      }
+      check();
+      const label = panel.name + " (" + (done + 1) + "/" + jobs.length + ")";
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      onProgress(label);
+      const im = await runRecipe("panel_background", {location, prompt, seed, storyboard:true},
+        msg => onProgress(label + " · " + msg), label);
+      if (!im.subfolder?.replaceAll("\\", "/").startsWith("comic_studio/layers"))
+        throw Error("Restart ComfyUI with the updated storyboard recipe.");
+      const img = new Image();
+      img.src = im.url;
+      await img.decode();
+      check();
+      const layer = {id:uid++, type:"panel", name:"Storyboard draft", visible:true, locked:true,
+        imgUrl:im.url, seed, w:img.naturalWidth, h:img.naturalHeight, nChars:0};
+      if (S.panelId === panel.id) S.layers.push({...layer, img});
+      else panel.layers.push(layer);
+      save();
+      draw();
+      renderPanelList();
+      done++;
+    }
+    return {done, total:jobs.length};
+  }
+
+  window.CS = { renderStoryPage, S, $, api, status, hint, save, draw, fit, renderLayers, renderProps, runRecipe, renderLayer, pictureAsView, poseGallery, bwFields, wireBwFields, BW_DEF, poseFromPicture, charBox, figurePx, previewAngle, storePanel, setTool, ctx, reloadBank, resize, esc, renderPanelList, enableReorder, moveItem, renderFinish, layerIcon, layerKind, gizmoDraw };
   layoutSide(); toggleMinimap(mmOn); togglePanelList(LS.get("panelList", "1") === "1"); setTool("move");
   CS.ready = init().catch((e) => { status("error: " + e.message); console.error(e); });   // nav.js waits for it
 })();

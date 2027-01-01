@@ -7,7 +7,7 @@ Install this fork **in place of** the upstream custom node using the installatio
 1. Paste a scene or load it from Larry. Optionally add selected codex entries and shorten them to visual details. Changing the scene keeps the cast notes.
 2. Choose 1–6 panels. **Split locally** distributes prose and extracts the first double-quoted line in each shot. Fill empty shots by hand. **Generate / revise with AI** is optional. Use it for writing from a premise, interpreting an image, translation and revision. Review the generated cast notes before appending.
 3. Edit the shots, lettering and bubble types. **Append editable page** creates native panels and a page. Existing pages stay in place. Drafts are temporary until appended. The project stores shot prompts including notes, lettering and source IDs/hash. Review those before sharing a project.
-4. Open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
+4. In Page mode, reopen **Story to page** and choose **Render empty shots on page**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
 ### Optional configuration
@@ -24,7 +24,7 @@ Set these environment variables for the process launching ComfyUI, then restart 
 
 The Larry adapter only issues GET requests. The AI button sends scene text, notes, draft, instructions and optional resized reference to the configured model, which may charge for use. Dictation depends on browser support and may use an online service. Manual layout needs neither integration. No automatic character training or image identity guarantee. If panel preparation fails, unused blank locations may remain in the bank.
 
-Run `node --test tests/storyboard.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
+Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
 
 ---
 

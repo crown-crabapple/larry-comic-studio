@@ -1830,7 +1830,7 @@ def view_picture(location, image, view=None, lighting=None, restyle=True, seed=1
 RECIPES["view_picture"] = view_picture
 
 
-def panel_background(location, prompt="", seed=1):
+def panel_background(location, prompt="", seed=1, storyboard=False):
     """Empty panels (BACKLOG 37): a background from a prompt at the panel's size, in the app's style (Illustrious,
     ~30 s). Big panels render at ~1 MP and are scaled up. Saved to output/comic_studio/views/ (then
     POST /comic/api/empty_location/<id>/background makes it the panel's location picture)."""
@@ -1847,9 +1847,11 @@ def panel_background(location, prompt="", seed=1):
         "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ["set", 0]}},
         "cl": {"class_type": "CLIPSetLastLayer", "inputs": {"clip": ["ck", 1], "stop_at_clip_layer": ["set", 7]}},
         "po": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["cl", 0], "text":
-               f"{p['quality_pos']}, {prompt}, scenery, no humans, detailed background"}},
+               (f"{p['quality_pos']}, {prompt}" if storyboard else
+                f"{p['quality_pos']}, {prompt}, scenery, no humans, detailed background")}},
         "ne": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["cl", 0], "text":
-               f"{p['quality_neg']}, 1girl, 1boy, people, person, crowd, text, watermark"}},
+               (f"{p['quality_neg']}, text, watermark, speech bubble, lettering, comic grid" if storyboard else
+                f"{p['quality_neg']}, 1girl, 1boy, people, person, crowd, text, watermark")}},
         "el": {"class_type": "EmptyLatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
         "ks": {"class_type": "KSampler", "inputs": {"model": ["ck", 0], "positive": ["po", 0], "negative": ["ne", 0],
                "latent_image": ["el", 0], "seed": int(seed), "steps": ["set", 3], "cfg": ["set", 4],
@@ -1857,7 +1859,7 @@ def panel_background(location, prompt="", seed=1):
         "de": {"class_type": "VAEDecode", "inputs": {"samples": ["ks", 0], "vae": ["ck", 2]}},
         "sc": {"class_type": "ImageScale", "inputs": {"image": ["de", 0], "upscale_method": "lanczos", "width": W,
                "height": H, "crop": "center"}},
-        "out": {"class_type": "SaveImage", "inputs": {"images": ["sc", 0], "filename_prefix": f"comic_studio/views/{location}_bg"}},
+        "out": {"class_type": "SaveImage", "inputs": {"images": ["sc", 0], "filename_prefix": (f"comic_studio/layers/{location}_story" if storyboard else f"comic_studio/views/{location}_bg")}},
     }
     return {"prompt": route_assets(G), "output_node": "out"}
 

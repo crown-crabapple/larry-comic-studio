@@ -19,6 +19,8 @@
     #storyboard article{display:grid;grid-template-columns:25px 2fr 1fr 108px;gap:8px;margin-bottom:8px}
     #storyboard summary{cursor:pointer;color:#aadcfb}
     </style>
+    <div class="line"><button id="renderShots" class="primary">Render empty shots on page</button>
+    <button id="stopShots" hidden>Stop after this shot</button><output id="renderStatus" role="status"></output></div>
     <fieldset>
     <div class="line"><strong class="grow" style="font-size:20px">Story to page</strong>
       <button id="print">Print / PDF</button><button id="booklet">Two panels per sheet</button><button id="close">Close</button></div>
@@ -41,7 +43,7 @@
   document.body.append(dialog);
   const el = id => dialog.querySelector("#" + id);
   const val = id => el(id).value.trim();
-  const report = msg => dialog.querySelector("output").textContent = msg;
+  const report = msg => dialog.querySelector("fieldset output").textContent = msg;
   const options = (id, items) => el(id).replaceChildren(...items.map(x => new Option(x.title ?? x, x.id ?? x)));
   const languages = {English:"en-US", French:"fr-FR", Spanish:"es-ES", German:"de-DE", Japanese:"ja-JP", Arabic:"ar-SA", Urdu:"ur-PK"};
   const types = ["caption","speech","thought","shout","whisper","radio"];
@@ -61,6 +63,32 @@
       finally { fields.disabled = false; }
     });
   }
+  let stopRequested = false;
+  el("stopShots").onclick = () => {
+    stopRequested = true;
+    el("stopShots").disabled = true;
+    el("stopShots").textContent = "Stopping after this shot…";
+  };
+  el("renderShots").onclick = async () => {
+    if (fields.disabled) return;
+    const progress = msg => el("renderStatus").textContent = msg;
+    if (S.mode !== "page" || !S.pageId) return progress("Select a page in Page mode first.");
+    fields.disabled = true;
+    stopRequested = false;
+    el("renderShots").disabled = true;
+    el("stopShots").hidden = false;
+    el("stopShots").disabled = false;
+    el("stopShots").textContent = "Stop after this shot";
+    try {
+      const result = await CS.renderStoryPage(S.pageId, progress, () => stopRequested);
+      progress("Rendered " + result.done + " of " + result.total + " empty shots. Close to review.");
+    } catch (e) { progress(e.message || "Render failed. Retry to resume."); }
+    finally {
+      fields.disabled = false;
+      el("renderShots").disabled = false;
+      el("stopShots").hidden = true;
+    }
+  };
   dialog.oncancel = e => { if (fields.disabled) e.preventDefault(); };
   dialog.onclose = () => recognition?.abort();
   dialog.onkeydown = e => e.stopPropagation();
@@ -73,6 +101,7 @@
       el("draft").replaceChildren();
       report("Start with a scene or an idea.");
     }
+    el("renderStatus").textContent = "";
     dialog.showModal();
   };
   async function post(url, body) {
@@ -176,7 +205,7 @@
     if (project !== S.project || S.loading) throw Error("Project changed. Nothing appended.");
     project.panels.push(...panels); project.pages.push(page); S.pageId = page.id;
     CS.save(); dialog.close(); pages.setMode("page");
-    CS.status("Page added. Open a shot in Panel mode and select its plate to render.");
+    CS.status("Page added. Reopen Story to page to render empty shots.");
   });
   for (const key of ["print","booklet"]) bind(key,async () => {await pages.printStory(key==="booklet"); report("Choose Save as PDF in the print dialog.");});
 })();
