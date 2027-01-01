@@ -31,7 +31,15 @@
     </details>
     <div class="line"><label class="grow" for="source">Scene or idea</label><button id="random">Surprise me</button><button id="voice">Dictate</button></div>
     <textarea id="source" rows="5" placeholder="Write a premise or paste a scene. For manual layout use one paragraph per beat."></textarea>
-    <div class="line"><label class="grow" for="cast">Cast and location notes</label><label>Reference <input type="file" id="reference" accept="image/jpeg,image/png,image/webp"></label></div>
+    <div class="line"><label class="grow" for="cast">Cast and location notes</label><label>AI reference <input type="file" id="reference" accept="image/jpeg,image/png,image/webp"></label></div>
+    <details><summary>Local cast references · Qwen</summary>
+    <div class="line"><input class="grow" id="person" placeholder="Character name" aria-label="Character name">
+    <button id="linkPerson">Use selected codex character</button></div>
+    <div class="line"><select id="bankPerson" aria-label="Bank character"></select> or
+    <input id="localPic" class="grow" aria-label="Local character reference" type="file" accept="image/png,image/jpeg,image/webp">
+    <button id="addPerson">Add character</button></div>
+    <small>A picture overrides the bank selection. Local pictures stay in ComfyUI input. Check up to two names per shot for slower, reference-guided rendering. Unchecked shots use the standard model.</small>
+    </details><div class="line" id="roster"></div>
     <textarea id="cast" rows="2" placeholder="Recurring features, clothes, setting"></textarea>
     <div class="line"><label>Panels <select id="count"></select></label><select id="style" aria-label="Art style"></select>
     <select id="tone" aria-label="Tone"></select><select id="palette" aria-label="Palette"></select><select id="language" aria-label="Language"></select></div>
@@ -63,6 +71,89 @@
       finally { fields.disabled = false; }
     });
   }
+  // References are local to ComfyUI. Only IDs and filenames travel with projects.
+  let roster = [], linkedEntry = null;
+  const norm = s => s.normalize("NFKC").trim().toLowerCase();
+  function matchNames(shot, people) {
+    const tokens = s => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const words = " " + tokens(shot).join(" ") + " ";
+    return people.filter(person => {
+      const parts = tokens(person.name);
+      if (!parts.length) return false;
+      const unique = people.filter(p => tokens(p.name)[0] === parts[0]).length === 1;
+      return words.includes(" " + parts.join(" ") + " ") ||
+        (unique && words.includes(" " + parts[0] + " "));
+    });
+  }
+  function castPicker(shot, selected) {
+    const box = document.createElement("div");
+    box.className = "line"; box.style.gridColumn = "2 / -1";
+    if (roster.length) box.append("In shot");
+    const matches = selected || matchNames(shot, roster);
+    for (const ref of roster) {
+      const label = document.createElement("label"), tick = document.createElement("input");
+      tick.type = "checkbox"; tick.checked = matches.includes(ref);
+      tick.castRef = ref;
+      label.append(tick, " " + ref.name); box.append(label);
+    }
+    return box;
+  }
+  const checked = box => Array.from(box.querySelectorAll("input:checked"), t => t.castRef);
+  function refreshCast(newRef) {
+    el("roster").replaceChildren();
+    for (const ref of roster) {
+      const remove = document.createElement("button");
+      remove.textContent = ref.name + " ×";
+      remove.title = "Remove from future shots only";
+      remove.onclick = () => { roster = roster.filter(r => r !== ref); refreshCast(); };
+      el("roster").append(remove);
+    }
+    for (const card of el("draft").children) {
+      const shot = card.children[1].value, picks = checked(card.lastElementChild);
+      if (newRef && matchNames(shot, roster).includes(newRef)) picks.push(newRef);
+      card.lastElementChild.replaceWith(castPicker(shot, picks));
+    }
+  }
+  async function uploadCast(file) {
+    const image = await createImageBitmap(file);
+    const c = document.createElement("canvas");
+    const k = Math.min(1, 1024 / Math.max(image.width,image.height));
+    c.width = Math.max(1, Math.round(image.width*k)); c.height = Math.max(1, Math.round(image.height*k));
+    const ctx = c.getContext("2d"); ctx.fillStyle = "white"; ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(image,0,0,c.width,c.height); image.close();
+    const blob = await new Promise(resolve => c.toBlob(resolve,"image/png"));
+    const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    const filename = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("") + ".png";
+    const form = new FormData();
+    form.append("image",blob,filename); form.append("subfolder","larry_cast");
+    const result = await fetch("/upload/image",{method:"POST",body:form});
+    if (!result.ok) throw Error("Could not save the reference in ComfyUI input.");
+    const saved = await result.json();
+    if (saved.subfolder !== "larry_cast" || saved.name !== filename) throw Error("Reference filename conflict.");
+    return "larry_cast/" + filename;
+  }
+  function suggestBank() {
+    const found = S.bank.characters.filter(p => !p.error && norm(p.name) === norm(val("person")));
+    el("bankPerson").value = found.length === 1 ? found[0].id : "";
+  }
+  el("person").oninput = () => { linkedEntry = null; suggestBank(); };
+  bind("linkPerson", async () => {
+    if (!val("entry")) throw Error("Load the codex and select a character first.");
+    const e = await request("entry");
+    linkedEntry = {book:val("book"), entry:val("entry")};
+    el("person").value = e.name; suggestBank(); el("localPic").value = "";
+    report("Check the name and choose a matching bank character or local picture.");
+  });
+  bind("addPerson", async () => {
+    const name = val("person"), character = val("bankPerson"), file = el("localPic").files[0];
+    if (!name) throw Error("Enter a cast name.");
+    if (roster.some(r => norm(r.name) === norm(name))) throw Error("Remove the old reference before replacing it.");
+    if (!file && !character) throw Error("Choose a bank character or picture.");
+    const ref = {name, ...linkedEntry, ...(file ? {file:await uploadCast(file)} : {character})};
+    roster.push(ref); refreshCast(ref); linkedEntry = null;
+    for (const id of ["person","localPic","bankPerson"]) el(id).value = "";
+    report("Check who appears in each shot before appending.");
+  });
   let stopRequested = false;
   el("stopShots").onclick = () => {
     stopRequested = true;
@@ -96,9 +187,17 @@
   document.getElementById("openStory").onclick = () => {
     if (!S.project || S.loading) return CS.status("Open a project first.");
     if (project !== S.project) {
-      project = S.project; origin = null;
+      project = S.project; origin = null; linkedEntry = null;
+      roster = [];
+      for (const panel of [...project.panels].reverse()) {
+        for (const r of panel.storyCast || []) {
+          if (typeof r?.name === "string" && !roster.some(p => norm(p.name) === norm(r.name))) roster.unshift(r);
+        }
+      }
+      el("person").value = el("localPic").value = "";
+      el("bankPerson").replaceChildren(new Option("Bank character…",""),...S.bank.characters.filter(p => !p.error).map(p=>new Option(p.name,p.id)));
       for (const id of ["source","cast","reference","revision"]) el(id).value = "";
-      el("draft").replaceChildren();
+      el("draft").replaceChildren(); refreshCast();
       report("Start with a scene or an idea.");
     }
     el("renderStatus").textContent = "";
@@ -155,6 +254,7 @@
       card.children[0].textContent = i+1;
       card.children[1].value = r.shot; card.children[2].value = r.text;
       card.children[3].append(...types.map(t => new Option(t,t,false,t===r.type)));
+      card.append(castPicker(r.shot));
       return card;
     }));
     report("Review shots and lettering. Appending leaves existing pages intact.");
@@ -190,9 +290,12 @@
     const rows = read(), id = Date.now().toString(36);
     if (!rows.length || rows.length !== +val("count") || rows.some(r => !r.shot)) throw Error("Draft and fill every shot first.");
     if (project !== S.project || S.loading) throw Error("Reopen the storyboard in your project.");
+    const refs = Array.from(el("draft").children, card => checked(card.lastElementChild));
+    if (refs.some(list => list.length > 2)) throw Error("Use at most two references in each shot.");
+    if (origin && refs.flat().some(r => r.book && r.book !== origin.book)) throw Error("Uncheck references linked to a different Larry book.");
     const style = ["style","tone","palette"].map(val).join(", ");
     const panels = rows.map((r,i) => ({id:"p"+id+i, name:"Shot "+(project.panels.length+i+1), layers:[],
-      storyPrompt:[style, val("cast"), r.shot, "No text or lettering"].filter(Boolean).join("\n")}));
+      storyCast:refs[i], storyPrompt:[style, val("cast"), r.shot, "No text or lettering"].filter(Boolean).join("\n")}));
     const page = pages.storyPage(rows.map((r,i) => ({...r,id:panels[i].id})), ["Arabic","Urdu"].includes(val("language")), "Story "+(project.pages.length+1));
     page.storySource = origin;
     for (const [i,p] of panels.entries()) {

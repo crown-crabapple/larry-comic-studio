@@ -1881,3 +1881,64 @@ def pano_restyle(asset, image, seed=1, denoise=0.6, prefix=None):
 
 RECIPES["pano_restyle"] = pano_restyle
 RECIPES["asset_depth"] = asset_depth
+
+# Larry Comic Studio: local cast references, 2027-01-01.
+def _story_image(ref, bank):
+    import hashlib
+    from pathlib import Path
+    import folder_paths
+    from PIL import Image, ImageOps
+
+    base = Path(folder_paths.get_input_directory()).resolve()
+    if ref.get("character"):
+        cid = ref["character"]
+        if cid not in bank.character_ids() or not _re.fullmatch(r"[\w-]+", cid):
+            raise ValueError("Unknown bank character. Check the cast for this shot.")
+        root = (Path(BANK_ROOT) / "characters" / cid).resolve()
+        variant = bank.options(cid)["default_variant"]
+        data = bank.character(cid)["variants"][variant]
+        refs = (root / (data.get("refs") or f"refs/{variant}")).resolve()
+        source = next((p for name in ("face", "turnaround") for ext in ("png", "webp", "jpg", "jpeg")
+                       if (p := (refs / f"{name}.{ext}").resolve()).is_relative_to(root) and p.is_file()), None)
+        if not source:
+            raise ValueError(f"{cid} has no face or turnaround. Choose an uploaded reference.")
+        with Image.open(source) as im:
+            rgb = ImageOps.exif_transpose(im).convert("RGB")
+            rgb.thumbnail((1024, 1024))
+            tag = hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).hexdigest()
+            dest = base / "larry_cast" / (tag + ".png")
+            dest.parent.mkdir(exist_ok=True)
+            if not dest.exists():
+                rgb.save(dest)
+        return dest.relative_to(base).as_posix()
+    path = ref.get("file", "")
+    if not _re.fullmatch(r"larry_cast/[a-f0-9]{64}\.png", path) or not (base / path).resolve().is_relative_to(base):
+        raise ValueError("Invalid cast reference.")
+    if not (base / path).is_file():
+        raise ValueError("Missing cast image. Restore it in ComfyUI/input/larry_cast.")
+    return path
+
+
+def story_cast(location, prompt, references, seed=1):
+    from PIL import Image
+    from qwen_edit import edit_graph
+    bank = Bank(BANK_ROOT)
+    if not isinstance(references, list) or not 1 <= len(references) <= 2:
+        raise ValueError("Choose one or two cast references per shot.")
+    if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
+        raise ValueError("Unknown panel location.")
+    with Image.open(bank.assemble_location(location)["plate"]) as plate:
+        w, h = plate.size
+    scale = min(1, (720896 / (w * h)) ** .5)
+    size = tuple(max(256, round(v * scale / 16) * 16) for v in (w, h))
+    pics = [_story_image(r, bank) for r in references]
+    names = ". ".join(f'Image {i+1} shows {r["name"]}' for i, r in enumerate(references))
+    instruction = (f"{names}. Draw one new comic panel. Preserve each person's exact facial features, "
+                   f"hair, clothing and colors. Change pose, framing and setting to match this shot: {prompt}. "
+                   "Show only one instance of each person. No text, frames or lettering.")
+    graph = edit_graph(instruction, *pics, size=size, seed=int(seed), steps=4,
+                       prefix=f"comic_studio/layers/{location}_cast")
+    return {"prompt": graph, "output_node": "33"}
+
+
+RECIPES["story_cast"] = story_cast

@@ -10,6 +10,14 @@ Install this fork **in place of** the upstream custom node using the installatio
 4. In Page mode, reopen **Story to page** and choose **Render empty shots on page**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
+### Local cast references
+
+In **Story to page**, expand **Local cast references · Qwen**. Type a name or load the codex and select **Use selected codex character**. An exact name match suggests a bank character. Verify the choice or supply a local portrait, then click **Add character**. Choose clear individual portraits with the hairstyle and clothing you want repeated.
+
+After drafting, check the **In shot** boxes. Names in the shot suggest the cast, including unambiguous first names. Review the boxes after edits, especially when a name is only mentioned or replaced by a pronoun. Appending saves up to two checked references per shot. Reopening the project restores the latest used reference for each name. A shot without references uses the normal checkpoint. A shot with references uses Qwen Image Edit 2511 and four-step Lightning, which is slower and can change small details. The bank supplies a face or turnaround from the default variant.
+
+Pictures selected here are stored in ComfyUI’s `input/larry_cast` directory. The project records relative filenames or bank IDs and optional book and entry IDs. Transfer that folder and bank separately when moving a project. Removing a name from the roster leaves existing panels and files intact. The separate **AI reference** control sends its image to your configured writing model when you choose **Generate / revise with AI**.
+
 ### Optional configuration
 
 Set these environment variables for the process launching ComfyUI, then restart it. Use a trusted local installation. The adapter only accepts same-origin loopback requests. Do not expose it via a reverse proxy. Anyone with access to the local editor can use the configured credentials.

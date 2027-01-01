@@ -13,7 +13,7 @@ function setup() {
   const ctx={S,crypto:require("node:crypto").webcrypto,uid:10,draw(){},renderPanelList(){},
     storePanel(){panels[0].layers=S.layers.slice(1)},save(){ctx.storePanel()},
     Image:class { async decode(){} },
-    async runRecipe(name,opt){jobs.push(opt);return {subfolder:"comic_studio\\layers",url:"/view?shot="+opt.location}}};
+    async runRecipe(name,opt){jobs.push({...opt,recipe:name});return {subfolder:"comic_studio\\layers",url:"/view?shot="+opt.location}}};
   const run=vm.runInNewContext("("+render+")",ctx);
   return {ctx,panels,jobs,start:(stop=()=>false)=>run("page",()=>{},stop)};
 }
@@ -44,4 +44,24 @@ test("failed render leaves an empty shot",async()=>{
   ctx.runRecipe=async()=>{throw Error("out of memory")};
   await assert.rejects(start(),/out of memory/);
   assert.equal(panels[0].layers.length,0);
+});
+
+test("only selected shots use Qwen with linked references",async()=>{
+  const {jobs,start,panels}=setup();
+  panels[0].storyCast=[{name:'Mara',character:'mara',entry:'e1',book:'b1'},{name:'Leo',file:'larry_cast/example.png'}];
+  await start();
+  assert.equal(jobs[0].recipe,"story_cast");
+  assert.deepEqual(jobs[0].references,panels[0].storyCast);
+  assert.equal(jobs[1].recipe,"panel_background");
+  assert.equal(jobs[1].references,undefined);
+});
+const story=fs.readFileSync(__dirname+"/../studio/storyboard.js","utf8");
+new vm.Script(story);
+const match=vm.runInNewContext(story.slice(story.indexOf("const norm ="),story.indexOf("function castPicker"))+"\nmatchNames");
+test("whole names and unambiguous first names only",()=>{
+  const cast=[{name:"Anna Carter"},{name:"James Carter"},{name:"James Brown"}];
+  assert.deepEqual(match("ANNA looks at James.",cast),[cast[0]]);
+  assert.deepEqual(match("Joanna turns to James Brown.",cast),[cast[2]]);
+  assert.deepEqual(match("A silent room.",cast),[]);
+  assert.deepEqual(match("Élodie opens the door",[{name:"Élodie Bell"}]),[{name:"Élodie Bell"}]);
 });
