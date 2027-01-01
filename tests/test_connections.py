@@ -36,7 +36,13 @@ async def check():
                                   else '{"panels":[{"shot":"Day","text":"Hi"}]}'}}]})
     async def redirect(req):
         raise web.HTTPFound("/api/v1/books")
+    async def denied(req):
+        return web.json_response({"code":"PLUGIN_SCOPE"}, status=403)
+    async def blocked(req):
+        return web.Response(text="dummy-test-token", status=403)
     fake = web.Application()
+    fake.router.add_get("/scope/api/v1/books", denied)
+    fake.router.add_get("/blocked/api/v1/books", blocked)
     fake.router.add_get("/api/v1/books", upstream)
     fake.router.add_get("/redirect/api/v1/books", redirect)
     fake.router.add_post("/v1/chat/completions", upstream)
@@ -60,7 +66,12 @@ async def check():
                 return await request(dict(action="settings", operation=op, service=service, **values),status)
             await request({"action":"settings","operation":"read","service":"larry"},403,"https://wrong.invalid")
             assert not (await config("read"))["hasSecret"]
-            cfg = dict(url=url+"/api/v1",secret="dummy-test-token")
+            for suffix in ("", "/mcp", "/mcp/", "/api", "/api/v1", "/api/v1/books"):
+                assert module["books_url"](url + "/sub" + suffix) == url + "/sub/api/v1/books"
+            assert module["books_url"]("https://mcp") == "https://mcp/api/v1/books"
+            assert "PLUGIN_SCOPE" in (await config("test",url=url+"/scope/mcp",secret="fresh",status=400))["error"]
+            assert "proxy" in (await config("test",url=url+"/blocked/mcp",secret="fresh",status=400))["error"]
+            cfg = dict(url=url+"/mcp/",secret="dummy-test-token")
             assert "1" in (await config("test",**cfg))["message"]
             assert not (await config("read"))["hasSecret"]
             assert (await config("save",**cfg))["hasSecret"]

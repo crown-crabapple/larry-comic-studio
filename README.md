@@ -35,7 +35,7 @@ Pictures selected here are stored in ComfyUI’s `input/larry_cast` directory. T
 
 Open **Connections** in the top bar at http://127.0.0.1:8188/comic. You can configure either service independently. Both are optional.
 
-1. For Larry, enter the base URL and a read-only plugin token scoped to the desired books. Test checks the number of accessible books.
+1. For Larry, enter the base URL or the address ending in `/mcp` and a read-only plugin token scoped to the desired books. Test checks the number of accessible books.
 2. For the AI writing model, enter the full chat completions URL, model name and optional bearer key. Test sends a short text prompt that may incur a charge. Use a vision model for optional image input.
 3. Select **Save** on each configured service. Test alone does not save changes. A blank credential keeps the existing value at the same address. To use a different address, re-enter the credential or select the keyless option for AI.
 4. **Reset** clears the selected local override and returns to environment defaults. It does not revoke tokens at the provider.

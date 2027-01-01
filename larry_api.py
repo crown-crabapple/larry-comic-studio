@@ -187,14 +187,39 @@ async def call(session, url, token, payload=None):
         headers["Authorization"] = "Bearer " + token
     async with session.request("GET" if payload is None else "POST", url, headers=headers,
                                json=payload, allow_redirects=False) as response:
+        if payload is None and response.status == 401:
+            raise ValueError("Larry HTTP 401. Check your plugin token. Paste only the key, without Bearer.")
+        if payload is None and response.status == 403:
+            try:
+                error = await response.json(content_type=None)
+            except (ValueError, UnicodeError):
+                error = None
+            code = error.get("code") if isinstance(error, dict) else None
+            if code == "PLUGIN_SCOPE":
+                raise ValueError("Larry HTTP 403 (PLUGIN_SCOPE). Grant read access to the selected books in Settings → Plugins.")
+            if code == "MODULE_OFF":
+                raise ValueError("Larry HTTP 403 (MODULE_OFF). Check that the Integrations module is enabled.")
+            raise ValueError("HTTP 403 on the Larry books API. Check read permission and whether the server or proxy allows /api/v1/books.")
         if response.status != 200:
             raise ValueError(f"Upstream HTTP {response.status}. Check URL, permissions and configuration.")
         return await response.json(content_type=None)
 
 
+def books_url(value):
+    """Resolve a StoryForge base, API or MCP address without changing the host."""
+    url = _url(value)
+    parts = urlsplit(url)
+    path = parts.path
+    for suffix in ("/api/v1/books", "/api/v1", "/api", "/mcp"):
+        if path.endswith(suffix):
+            path = path[:-len(suffix)]
+            break
+    return parts._replace(path=path.rstrip("/") + "/api/v1/books").geturl()
+
+
 async def library(session, data, config=None):
     config = config or _current("larry")
-    base = _url(config["url"]).removesuffix("/api/v1").removesuffix("/api") + "/api/v1/books"
+    base = books_url(config["url"])
     token = config["secret"]
     if not token:
         raise ValueError("Open Connections and enter a read-only Larry plugin token.")
