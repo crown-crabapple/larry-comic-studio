@@ -1850,7 +1850,7 @@ def panel_background(location, prompt="", seed=1, storyboard=False):
                (f"{p['quality_pos']}, {prompt}" if storyboard else
                 f"{p['quality_pos']}, {prompt}, scenery, no humans, detailed background")}},
         "ne": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["cl", 0], "text":
-               (f"{p['quality_neg']}, text, watermark, speech bubble, lettering, comic grid" if storyboard else
+               (f"{p['quality_neg']}, nudity, naked, nsfw, lingerie, sexualized pose, pinup, fetish, explicit, text, watermark, speech bubble, lettering, comic grid" if storyboard else
                 f"{p['quality_neg']}, 1girl, 1boy, people, person, crowd, text, watermark")}},
         "el": {"class_type": "EmptyLatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
         "ks": {"class_type": "KSampler", "inputs": {"model": ["ck", 0], "positive": ["po", 0], "negative": ["ne", 0],

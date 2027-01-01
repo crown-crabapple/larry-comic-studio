@@ -495,9 +495,20 @@
       const f = p.frames[i];
       f.panelId = row.id;
       if (!row.text) return;
-      const w = f.w * .81, h = Math.min(350, f.h * .42);
-      const x = f.x + (f.w - w) / 2, y = f.y + 24;
-      const size = Math.max(5, Math.min(10, Math.floor(Math.sqrt(w * h * .32 / row.text.length) * 72 / p.dpi)));
+      // Size short dialogue to a corner instead of covering the center of the frame.
+      const w = f.w * Math.min(.81, .32 + .073 * Math.sqrt(row.text.length));
+      const x = rtl ? f.x + f.w - w - 24 : f.x + 24, y = f.y + 24;
+      const maxH = Math.min(350, f.h * .42);
+      const ctx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+      let size=10, h;
+      for (;size>=5;size--) {
+        const px=size*p.dpi/72;
+        if(ctx)ctx.font=(row.type==="shout"?"bold ":"")+px+"px Arial";
+        const lines=ctx?wrapLines(ctx,row.text,w*.72):[row.text];
+        h=px*(1.18*lines.length+1.15);
+        if(size===5 || (h<=maxH && (!ctx || lines.every(line=>ctx.measureText(line).width<=w*.72))))break;
+      }
+      h=Math.min(maxH,h);
       p.bubbles.push({ id: puid++, type: row.type, text: row.text, x, y, w, h, size, font: "Arial",
         tail: { x: x + w * (rtl ? .7 : .3), y: y + h + 70 } });
     });

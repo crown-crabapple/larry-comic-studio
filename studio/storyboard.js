@@ -75,6 +75,7 @@
       </div>
       <div class="line"><label class="grow" for="source">Or paste a chapter, scene or idea</label><button id="random">Surprise me</button><button id="voice">Dictate</button></div>
       <textarea id="source" rows="7" placeholder="Paste prose here. Separate scenes with *** on its own line."></textarea>
+      <small>Already have shots? Paste 1–6 numbered lines like <b>1. Wide shot of the docking bay | All clear.</b> Leave the part after | blank for silence.</small>
       <div class="line"><small class="grow" id="sourceInfo"></small><button id="clearStory">New story</button></div>
       <small>Dictation may use your browser’s online service. Imported text stays local until you choose an AI action.</small>
     </section>
@@ -87,7 +88,7 @@
         <input id="chapterName" placeholder="Chapter title" aria-label="Chapter title">
         <div class="line"><label class="grow">Style<select id="style"></select></label><label class="grow">Tone<select id="tone"></select></label>
         <label class="grow">Palette<select id="palette"></select></label><label class="grow">Language<select id="language"></select></label></div>
-        <div class="line"><strong id="estimate"></strong><small class="grow">Local planning keeps the original language. AI can translate lettering.</small></div>
+        <div class="line"><strong id="estimate"></strong><small class="grow">Local splitting keeps prose as draft prompts. For finished shots, use AI or write one visual action per panel.</small></div>
       </div>
       <h3>Who appears?</h3>
       <div class="line"><button id="entries">Load codex</button><select class="grow" id="entry" aria-label="Codex entry"></select><button id="attach">Add to notes</button></div>
@@ -101,10 +102,10 @@
         <small>A picture overrides the bank selection. Choose up to two references per shot during review. Reference images stay in ComfyUI and take longer to render.</small>
       </details>
       <div class="line" id="roster"></div>
-      <details class="box"><summary>Optional AI writing model</summary>
+      <details class="box" open><summary>Optional AI writing model</summary>
         <p>AI sends the current excerpt, notes, draft, instructions and optional AI image to your configured provider. Charges may apply.</p>
         <label>AI reference<input type="file" id="reference" accept="image/jpeg,image/png,image/webp"></label>
-        <button id="generateIdea">Write a single page with AI</button>
+        <button id="generateIdea">Adapt to one page with AI</button>
       </details>
     </section>
     <section data-stage="2">
@@ -180,14 +181,30 @@
     el("toStyle").disabled=!body;
   }
   const splitBeats=()=>val("source").split(/\n+|(?<=[.!?。！？])\s+/u).filter(Boolean);
+  function shotList(){
+    const lines=val("source").split(/\n+/).map(s=>s.trim()).filter(Boolean);
+    if(!lines.length || !/^\d+\.\s+.*\|/.test(lines[0]))return null;
+    if(lines.length>6)throw Error("A shot list can have at most six panels.");
+    return lines.map(line=>{
+      const match=line.match(/^\d+\.\s+([^|]+)\|(.*)$/);
+      if(!match || !match[1].trim())throw Error("Use one numbered shot per line with | before lettering.");
+      return {shot:match[1].trim(),text:match[2].trim(),type:"speech"};
+    });
+  }
   function estimate(){
     const multi=val("format")==="chapter";
     el("paceLabel").hidden=el("chapterName").hidden=multi===false;
+    el("count").disabled=false;
     el("generateIdea").disabled=multi;
     try {
+      const list=multi?null:shotList();
+      if(list){el("count").value=list.length;el("count").disabled=true;}
       const plan=multi?planChapter(inputScenes(),+val("count"),+val("pace")):null;
-      const n=plan?plan.reduce((sum,p)=>sum+p.rows.length,0):Math.min(+val("count"),splitBeats().length);
+      const n=plan?plan.reduce((sum,p)=>sum+p.rows.length,0):list?list.length:Math.min(+val("count"),splitBeats().length);
       el("estimate").textContent=(plan?plan.length+" pages":"1 page")+" · "+n+(n===1?" shot":" shots");
+      const tooLong=!multi && !list && (val("source").split(/\s+/u).length>75*n || val("source").length>500*n);
+      if(tooLong && !(draftExists() && built===key()))
+        throw Error("Too much prose for a local split. Choose Adapt to one page with AI, switch to Chapter, or shorten the excerpt.");
       el("build").disabled=!val("source");
     }catch(e){el("estimate").textContent=e.message;el("build").disabled=true;}
     el("build").textContent=draftExists()?(key()===built?"Resume storyboard":"Rebuild storyboard"):"Build storyboard";
@@ -254,7 +271,7 @@
     });
     el("pageInfo").textContent=chapter?"Page "+(current+1)+" of "+chapter.pages.length:"Single page";
     el("excerpt").textContent=chapter?chapter.pages[current].excerpt:val("source");
-    el("castSummary").textContent=n+" shots · "+(rtl()?"Right to left":"Left to right")+" · "+val("style");
+    el("castSummary").textContent=n+" shots · "+(rtl()?"Right to left":"Left to right")+" · "+val("style")+(roster.length?"":" · No cast images. Repeat appearance and location in each shot for continuity.");
   }
   function clearStory(){
     if(!appended && (draftExists() || val("source")) && !confirm("Discard this draft? Saved pages will stay in your project."))return;
@@ -379,8 +396,8 @@
       let words = [];
       function flush() {
         if (!words.length) return;
-        const shot = words.join(" "), quote = shot.match(/[“"]([^”"]+)[”"]/);
-        shots.push({shot, text:quote?.[1] || "", type:quote ? "speech" : "caption"});
+        const shot = words.join(" "), quote = dialogue(shot);
+        shots.push({shot, text:quote, type:quote ? "speech" : "caption"});
         words = [];
       }
       const sentences = new Intl.Segmenter(undefined,{granularity:"sentence"});
@@ -404,6 +421,12 @@
     return plan;
   }
 
+  function dialogue(shot) {
+    // A trailing quote from the preceding beat cannot start a new speech bubble.
+    const match=shot.match(/(?:^|[\s(—])(?:“([^“”\n]+)”|"([^"\n]+)")(?=$|[\s),.!?—])/u);
+    const line=(match?.[1]||match?.[2]||"").trim();
+    return line.length<=90 ? line.replace(/,$/,".") : "";
+  }
   function chapterJobs(project, pageId) {
     const current = project.pages.find(p => p.id === pageId);
     if (!current?.storyChapter?.id) throw Error("Select a page from an appended chapter.");
@@ -430,7 +453,7 @@
       const rows = group.rows.map(r => {
         const id = "p"+batch+"_"+panels.length.toString(36);
         panels.push({id, name:"Shot "+(project.panels.length+panels.length+1), layers:[],
-          storyCast:r.refs, storyPrompt:[style,r.shot,"No text or lettering"].filter(Boolean).join("\n")});
+          storyCast:r.refs, storyPrompt:[style,r.shot,"Single comic panel, fully clothed characters, natural poses, faces clear of upper corners, no text or lettering"].filter(Boolean).join("\n")});
         return {...r,id};
       });
       const page = makePage(rows,rtl,title ? title+" · "+(i+1) : "Story "+(project.pages.length+1));
@@ -628,14 +651,16 @@
   }
   const read = () => Array.from(el("draft").children, ({children:c}) => ({shot:c[1].value.trim(), text:c[2].value.trim(), type:c[3].value}));
   function singlePage(){
+    const list=shotList();
+    if(list)return show(list);
     const beats = splitBeats();
     const n = Math.min(+val("count"),beats.length);
     if(n)el("count").value=String(n);
     if (!beats.length) throw Error("Enter a scene first.");
     show(Array.from({length:n}, (_,i) => {
       const shot = beats.slice(Math.ceil(i*beats.length/n),Math.ceil((i+1)*beats.length/n)).join(" ");
-      const quote = shot.match(/[“"]([^”"]+)[”"]/);
-      return {shot, text:quote?.[1] || "", type:quote ? "speech" : "caption"};
+      const quote = dialogue(shot);
+      return {shot, text:quote, type:quote ? "speech" : "caption"};
     }));
   }
   async function reference() {
@@ -653,6 +678,7 @@
     if(fresh && draftExists() && !confirm("Replace your current draft with a new AI page?"))return report("Kept draft.");
     const spec = Object.fromEntries(["count","source","cast","revision","style","tone","palette","language"].map(k => [k,val(k)]));
     spec.draft = fresh?[]:read();
+    if(fresh && !val("revision"))spec.revision="Condense the key beats into a coherent sequence with a clear establishing shot.";
     if (chapter && !fresh) {spec.count = spec.draft.length;spec.source=chapter.pages[current].excerpt;}
     if (!spec.source && !spec.draft.length) throw Error("Enter an idea or scene first.");
     const result = await request("direct",{spec, image:await reference()});
@@ -673,6 +699,7 @@
       for (const row of g.rows) if (!row.refs) row.refs = matchNames(row.shot,roster);
       let error;
       if (!g.rows.length || (!chapter && g.rows.length !== +val("count")) || g.rows.some(r => !r.shot.trim())) error = "Draft and fill every shot first.";
+      else if (g.rows.some(r=>r.shot.length>500)) error = "A shot exceeds 500 characters. Reduce it to a visual action or revise this page with AI.";
       else if (g.rows.some(r=>r.refs.length>2)) error = "Use at most two references in each shot.";
       else if (g.source && g.rows.some(r=>r.refs.some(ref=>ref.book && ref.book!==g.source.book))) error = "Uncheck characters linked to a different book.";
       if (error) {

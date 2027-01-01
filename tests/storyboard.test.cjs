@@ -29,3 +29,12 @@ for (const rtl of [false,true]) for (let n=1;n<=6;n++) {
   });
 }
 test("silent panel",()=>assert.equal(window.CSPages.storyPage([{id:"p1",text:""}],false,"Silent").bubbles.length,0));
+
+test("short speech leaves the center of the frame clear",()=>{
+  for (const rtl of [true,false]){
+    const page=window.CSPages.storyPage([{id:"a",text:"Hey.",type:"speech"}],rtl,"Hello");
+    const b=page.bubbles[0], f=page.frames[0];
+    assert.ok(b.h<f.h*.2);
+    assert.ok(rtl?b.x>f.x+f.w/2:b.x+b.w<f.x+f.w/2);
+  }
+});

@@ -111,3 +111,32 @@ test("Larry chapter keeps scene links and shot edits across page navigation",asy
   assert.match(project.panels[0].storyPrompt,/Long shot/);
   assert.equal(e.artProgress.max,2);
 });
+
+test("long prose needs adaptation before one-page rendering",()=>{
+  const {e}=open();
+  e.enter("A pilot looks out. ".repeat(160));
+  e.toStyle.click();
+  assert.equal(e.build.disabled,true);
+  assert.match(e.estimate.textContent,/Chapter/);
+  assert.equal(e.generateIdea.disabled,false);
+});
+test("closing quotation followed by narration is never dialogue",async()=>{
+  const {e}=open();
+  e.enter('End of a line." She set down a glass. "Nobody knows them."');
+  e.toStyle.click();
+  e.count.value=1;
+  await e.build.click();
+  assert.equal(e.draft.children[0].children[2].value,"Nobody knows them.");
+});
+test("numbered shots keep prompts, lettering and silent beats separate",async()=>{
+  const {e,project}=open();
+  e.enter("1. Wide shot. Docking bay. | All clear.\n2. Close on the pilot. |");
+  e.toStyle.click();
+  await e.build.click();
+  assert.equal(e.draft.children.length,2);
+  assert.equal(e.draft.children[0].children[2].value,"All clear.");
+  assert.equal(e.draft.children[1].children[2].value,"");
+  await e.add.click();
+  assert.equal(project.panels.length,2);
+  assert.doesNotMatch(project.panels[0].storyPrompt,/All clear/);
+});
