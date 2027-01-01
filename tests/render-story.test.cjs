@@ -78,6 +78,20 @@ test("both render paths receive saved ratings and legacy shots default to PG-13"
   assert.equal(old.jobs[0].rating,"PG-13");
 });
 
+test("FLUX.2 Klein draws shots with and without cast",async()=>{
+  const {panels,start,jobs}=setup();
+  panels[0].storyCast=[{name:"Mara"}];
+  panels[0].storyModel=panels[1].storyModel="klein";
+  await start();
+  assert.deepEqual(jobs.map(j=>j.recipe),["story_klein","story_klein"]);
+  assert.deepEqual(jobs[0].references,panels[0].storyCast);
+  assert.equal(jobs[1].references,undefined);
+  assert.equal(jobs[1].storyboard,undefined);
+  const next=setup();
+  await next.start(undefined,"klein");
+  assert.equal(next.panels[1].storyModel,"klein");
+});
+
 test("checkpoint and Qwen selections route separately and overrides preserve cast",async()=>{
   const {panels,start,jobs}=setup();
   panels[0].storyModel="checkpoint:ink.safetensors";

@@ -1839,6 +1839,18 @@ def _story_rating(rating):
     return profiles[rating]
 
 
+# FLUX.2 Klein 4B distilled, as (models folder, file): diffusion model, text encoder, VAE.
+KLEIN = (("diffusion_models", "flux-2-klein-4b-fp8.safetensors"),
+         ("text_encoders", "qwen_3_4b_fp8_mixed.safetensors"),
+         ("vae", "flux2-vae.safetensors"))
+
+
+def _klein_missing():
+    import folder_paths
+    return [name for kind, name in KLEIN if kind not in folder_paths.folder_names_and_paths
+            or name not in folder_paths.get_filename_list(kind)]
+
+
 def story_models():
     import folder_paths
     from qwen_edit import QWEN
@@ -1847,7 +1859,8 @@ def story_models():
     missing = [name for kind, name in required if kind not in folder_paths.folder_names_and_paths
                or name not in folder_paths.get_filename_list(kind)]
     return {"default": Bank(BANK_ROOT).project["generation"]["checkpoint"],
-            "checkpoints": folder_paths.get_filename_list("checkpoints"), "missing": missing}
+            "checkpoints": folder_paths.get_filename_list("checkpoints"), "missing": missing,
+            "kleinMissing": _klein_missing()}
 
 
 def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-13", checkpoint=None):
@@ -1992,5 +2005,67 @@ def story_canvas(location, prompt, seed=1, rating="PG-13"):
     return {"prompt": graph, "output_node": "33"}
 
 
+def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
+    """Storyboard shot with FLUX.2 Klein (4 steps), with or without cast pictures. It has no negative prompt and
+    draws what it reads: "comic panel" or a leading "Manga" gives a page border, and a rating's "brief blood" gives
+    blood. So the scene comes first, the style last, and only the rating's positive words are sent."""
+    from PIL import Image
+    bank = Bank(BANK_ROOT)
+    references = references or []
+    if not isinstance(references, list) or len(references) > 2:
+        raise ValueError("Choose at most two cast references per shot.")
+    if location not in bank.location_ids() or not _re.fullmatch(r"[\w-]+", location):
+        raise ValueError("Unknown panel location.")
+    missing = _klein_missing()
+    if missing:
+        raise ValueError("FLUX.2 Klein is missing " + ", ".join(missing))
+    with Image.open(bank.assemble_location(location)["plate"]) as plate:
+        w, h = plate.size
+    scale = min(1, (1216 * 1216 / (w * h)) ** .5)
+    size = dict(zip(("width", "height"), (max(256, round(v * scale / 16) * 16) for v in (w, h))))
+    cast = " ".join(f'{r["name"]} is the person in image {i + 1}, keep the same face, hair and clothing.'
+                    for i, r in enumerate(references))
+    style, _, scene = prompt.partition("\n")               # the wizard saves: style / notes and shot / layout words
+    if not scene:
+        style, scene = "comic book", prompt
+    scene = _re.sub(r"\n?single comic panel,[^\n]*", "", scene, flags=_re.I)
+    text = "\n".join(filter(None, (
+        scene, cast, "Natural poses, faces clear of the upper corners. " + _story_rating(rating)["positive"],
+        f"The view fills the entire frame from edge to edge, like a film still, drawn as {style.lower()} artwork.")))
+
+    def node(kind, **inputs):
+        return {"class_type": kind, "inputs": inputs}
+
+    G = {
+        "model": node("UNETLoader", unet_name=KLEIN[0][1], weight_dtype="default"),
+        "clip": node("CLIPLoader", clip_name=KLEIN[1][1], type="flux2", device="default"),
+        "vae": node("VAELoader", vae_name=KLEIN[2][1]),
+        "positive": node("CLIPTextEncode", text=text, clip=["clip", 0]),
+        "negative": node("ConditioningZeroOut", conditioning=["positive", 0]),
+    }
+    pos, neg = "positive", "negative"
+    for i, ref in enumerate(references):
+        G[f"image{i}"] = node("LoadImage", image=_story_image(ref, bank))
+        G[f"scaled{i}"] = node("ImageScaleToTotalPixels", image=[f"image{i}", 0], upscale_method="area",
+                               megapixels=1.0, resolution_steps=1)
+        G[f"encoded{i}"] = node("VAEEncode", pixels=[f"scaled{i}", 0], vae=["vae", 0])
+        G[f"pos{i}"] = node("ReferenceLatent", conditioning=[pos, 0], latent=[f"encoded{i}", 0])
+        G[f"neg{i}"] = node("ReferenceLatent", conditioning=[neg, 0], latent=[f"encoded{i}", 0])
+        pos, neg = f"pos{i}", f"neg{i}"
+    G.update({
+        "guider": node("CFGGuider", model=["model", 0], positive=[pos, 0], negative=[neg, 0], cfg=1.0),
+        "sampler": node("KSamplerSelect", sampler_name="euler"),
+        "sigmas": node("Flux2Scheduler", steps=4, **size),
+        "latent": node("EmptyFlux2LatentImage", batch_size=1, **size),
+        "noise": node("RandomNoise", noise_seed=int(seed)),
+        "sample": node("SamplerCustomAdvanced", noise=["noise", 0], guider=["guider", 0], sampler=["sampler", 0],
+                       sigmas=["sigmas", 0], latent_image=["latent", 0]),
+        "decode": node("VAEDecode", samples=["sample", 0], vae=["vae", 0]),
+        "out": node("SaveImage", images=["decode", 0], filename_prefix=f"comic_studio/layers/{location}_klein"),
+    })
+    return {"prompt": G, "output_node": "out"}
+
+
+RECIPES["story_klein"] = story_klein
 RECIPES["story_canvas"] = story_canvas
 RECIPES["story_cast"] = story_cast

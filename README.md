@@ -12,11 +12,19 @@ Install this fork **in place of** the upstream custom node using the installatio
 
 ### Choose the artwork model
 
-Open **Story to page → Cast & style → Render model**. The project default follows the checkpoint configured in the bank. Select a filename to pin a particular installed checkpoint to the new shots, or choose **Qwen Image Edit 2511 · blank canvas** for an experimental illustration from a white canvas. The Qwen option requires the GGUF loader, edit weights, encoder, VAE and four-step Lightning adapter. Shots with checked cast images always use Qwen with those images. Uncheck them in Storyboard to use a checkpoint for that shot.
+Open **Story to page → Cast & style → Render model**. The project default follows the checkpoint configured in the bank. Select a filename to pin a particular installed checkpoint to the new shots, or choose **Qwen Image Edit 2511 · blank canvas** for an experimental illustration from a white canvas. The Qwen option requires the GGUF loader, edit weights, encoder, VAE and four-step Lightning adapter. Shots with checked cast images use FLUX.2 Klein if you chose it, otherwise Qwen. Uncheck them in Storyboard to use a checkpoint for that shot.
 
 **Style** supplies wording for the prompt. The default is Western comic. **Render model** chooses the actual artwork pipeline. Use an SDXL-compatible full checkpoint with the existing SDXL settings. The list comes from ComfyUI and includes files that may require other workflows. After installing a checkpoint in ComfyUI's models/checkpoints directory, choose **Refresh models**. No model is downloaded by the wizard.
 
 In **Render**, leave the saved models selected or override them for the empty shots in a page or chapter run. Successful renders save the choice on the shot. The dashboard follows saved choices. Older shots without a selection use the project default. Existing layers are preserved.
+
+**FLUX.2 Klein 4B** draws storyboard shots with or without cast pictures, in any art style. It has no negative prompt, so a rating can only steer it with positive words. Check the results. The menu shows it when these files are in ComfyUI's models folder:
+
+| Folder | File | From huggingface.co |
+| --- | --- | --- |
+| diffusion_models | flux-2-klein-4b-fp8.safetensors | black-forest-labs/FLUX.2-klein-4b-fp8 (Apache 2.0) |
+| text_encoders | qwen_3_4b_fp8_mixed.safetensors | Comfy-Org/z_image_turbo |
+| vae | flux2-vae.safetensors | Comfy-Org/flux2-dev |
 
 ### Copy a prompt for another AI
 

@@ -111,7 +111,7 @@
       <h3>Who appears?</h3>
       <div class="line"><button id="entries">Load codex</button><select class="grow" id="entry" aria-label="Codex entry"></select><button id="attach">Add to notes</button></div>
       <textarea id="cast" aria-label="Visual notes" rows="3" placeholder="Shared details for this adaptation, such as clothing, setting and recurring props"></textarea>
-      <details class="box"><summary>Local character references · Qwen</summary>
+      <details class="box"><summary>Local character references</summary>
         <div class="line"><input class="grow" id="person" placeholder="Character name" aria-label="Character name">
         <button id="linkPerson">Use selected codex character</button></div>
         <div class="line"><select class="grow" id="bankPerson" aria-label="Bank character"></select> or
@@ -189,20 +189,24 @@
   function modelLabel(id){
     if(id==="saved")return "Use each shot’s saved model";
     if(id==="auto")return "Project default"+(inventory?" · "+inventory.default:"");
+    if(id==="klein")return "FLUX.2 Klein 4B";
     if(id==="qwen")return "Qwen Image Edit 2511 · blank canvas (experimental)";
     return id.slice(11);
   }
   function describeModels(){
     const note=inventoryError || (inventory?.missing.length
       ?"Qwen missing "+inventory.missing.join(", ")+". "
-      :"Cast images always use Qwen Image Edit. Uncheck them to use a checkpoint for that shot. ");
+      :"Shots with cast images use FLUX.2 Klein if you choose it, otherwise Qwen Image Edit. ")
+      +(inventory?.kleinMissing?.length?"FLUX.2 Klein missing "+inventory.kleinMissing.join(", ")+". ":"");
     const hint=inventory?.checkpoints.length===1?"Only one checkpoint found. ":"";
-    el("modelInfo").textContent=note+hint+"Choose an SDXL-compatible checkpoint or Qwen. Style is separate.";
+    el("modelInfo").textContent=note+hint+"Choose FLUX.2 Klein, an SDXL-compatible checkpoint or Qwen. Style is separate.";
     el("renderModelInfo").textContent=note+"Overrides apply to empty shots in this render only. Existing artwork stays unchanged.";
   }
+  const kleinReady=()=>Array.isArray(inventory?.kleinMissing) && !inventory.kleinMissing.length;
   function fillModels(){
     const ids=["auto"];
     if(inventory){
+      if(kleinReady())ids.push("klein");
       if(!inventory.missing.length)ids.push("qwen");
       for(const file of inventory.checkpoints)ids.push("checkpoint:"+file);
     }
@@ -231,7 +235,7 @@
   }
   function selectedModel(id){
     const v=val(id);
-    if(v==="auto" || v==="saved" || (v==="qwen" && inventory && !inventory.missing.length)
+    if(v==="auto" || v==="saved" || (v==="klein" && kleinReady()) || (v==="qwen" && inventory && !inventory.missing.length)
        || (v.startsWith("checkpoint:") && inventory?.checkpoints.includes(v.slice(11))))return v;
     throw Error("Choose an available render model.");
   }
@@ -389,7 +393,7 @@
     el("renderTitle").textContent=group?.title || page.name;
     const ids=new Set(selected.flatMap(p=>p.frames.map(f=>f.panelId)));
     const models=new Set(project.panels.filter(p=>ids.has(p.id)&&p.storyPrompt)
-      .map(p=>p.storyCast?.length?"Qwen Image Edit · cast":modelLabel(p.storyModel||"auto")));
+      .map(p=>p.storyCast?.length && p.storyModel!=="klein"?"Qwen Image Edit · cast":modelLabel(p.storyModel||"auto")));
     el("renderModel").options && (el("renderModel").options[0].textContent="Saved · "+[...models].join(", "));
     el("renderInfo").textContent=selected.length+" page(s) · "+sum("ready")+" of "+sum("total")+" frames with artwork";
     el("renderChapter").hidden=!group;

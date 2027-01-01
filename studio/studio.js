@@ -3910,15 +3910,15 @@ Cancel = render them first (Render all)`)) {
       const rating = panel.storyRating ?? "PG-13";
       const choice = override === "saved" ? (panel.storyModel || "auto") : override;
       const checkpoint = choice.startsWith("checkpoint:") ? choice.slice(11) : "";
-      if (!checkpoint && choice !== "auto" && choice !== "qwen") throw Error("Unknown storyboard model.");
-      const recipe = references.length ? "story_cast" : choice === "qwen" ? "story_canvas" : "panel_background";
+      if (!checkpoint && choice !== "auto" && choice !== "qwen" && choice !== "klein") throw Error("Unknown storyboard model.");
+      const recipe = choice === "klein" ? "story_klein" : references.length ? "story_cast" : choice === "qwen" ? "story_canvas" : "panel_background";
       const params = {location, prompt, seed, rating};
       if (references.length) params.references = references;
       else if (recipe === "panel_background") {
         params.storyboard = true;
         if (checkpoint) params.checkpoint = checkpoint;
       }
-      const modelLabel = recipe !== "panel_background" ? "Qwen Image Edit" : checkpoint || "Project default";
+      const modelLabel = recipe === "story_klein" ? "FLUX.2 Klein" : recipe !== "panel_background" ? "Qwen Image Edit" : checkpoint || "Project default";
       const im = await runRecipe(recipe, params, msg => onProgress(label + " · " + modelLabel + " · " + msg), label);
       if (!im.subfolder?.replaceAll("\\", "/").startsWith("comic_studio/layers"))
         throw Error("Restart ComfyUI with the updated storyboard recipe.");

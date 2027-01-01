@@ -40,7 +40,7 @@ function open() {
   const S={project,mode:"page",bank:{characters:[]}};
   const CS={S,save(){},async reloadBank(){},async api(path){
     assert.equal(path,"/comic/api/story_models");
-    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[]};
+    return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[],kleinMissing:e.kleinMissing};
   }};
   const CSPages={
     storyPage(rows,rtl,name){return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
@@ -209,6 +209,14 @@ test("available models refresh, persist on shots and stay separate from art dire
   await e.reloadModels.click();
   assert.equal(e.artModel.value,"auto");
   assert.ok(e.artModel.children.some(o=>o.value==="qwen"));
+  assert.ok(!e.artModel.children.some(o=>o.value==="klein"));
+  e.kleinMissing=["flux.safetensors"];
+  await e.reloadModels.click();
+  assert.ok(!e.artModel.children.some(o=>o.value==="klein"));
+  assert.match(e.modelInfo.textContent,/Klein missing flux/);
+  e.kleinMissing=[];
+  await e.reloadModels.click();
+  assert.ok(e.artModel.children.some(o=>o.value==="klein"));
   e.missing=["vae"];
   await e.reloadModels.click();
   assert.ok(!e.artModel.children.some(o=>o.value==="qwen"));
