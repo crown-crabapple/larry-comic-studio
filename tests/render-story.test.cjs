@@ -65,3 +65,15 @@ test("whole names and unambiguous first names only",()=>{
   assert.deepEqual(match("A silent room.",cast),[]);
   assert.deepEqual(match("Élodie opens the door",[{name:"Élodie Bell"}]),[{name:"Élodie Bell"}]);
 });
+
+test("both render paths receive saved ratings and legacy shots default to PG-13",async()=>{
+  const {jobs,start,panels}=setup();
+  panels[0].storyCast=[{name:"Pilot"}];
+  panels[0].storyRating="R";
+  panels[1].storyRating="Unrated";
+  await start();
+  assert.deepEqual(jobs.map(j=>j.rating),["R","Unrated"]);
+  const old=setup();
+  await old.start();
+  assert.equal(old.jobs[0].rating,"PG-13");
+});

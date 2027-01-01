@@ -31,6 +31,8 @@ function open() {
     querySelectorAll(q) { return q==="[data-step]"?steps:q==="[data-stage]"?stages:[]; }
     setAttribute(k,v) { this[k]=v; }
     removeAttribute(k) { delete this[k]; }
+    focus() {}
+    select() {}
     showModal() {}
   }
   for(const id of ["openStory","fieldset","fieldset output"])e[id]=new Element();
@@ -44,13 +46,15 @@ function open() {
   };
   const document={body:new Element(),createElement:()=>new Element(),getElementById:id=>e[id]};
   const fetch=async (url,{body})=>{
+    e.requests=(e.requests||0)+1;
     const {action,scene}=JSON.parse(body);
     const data={books:[{id:"book"}],scenes:[{id:"a"},{id:"b"}],
       chapters:[{id:"ch",title:"Home",scenes:["a","b"]}],
       scene:{body:"Scene "+scene+".",sha256:"hash-"+scene}}[action]??{id:"location"};
     return {ok:true,json:async()=>data};
   };
-  vm.runInNewContext(source,{window:{CS,CSPages},document,fetch,crypto:require("node:crypto").webcrypto,
+  const navigator={clipboard:{async writeText(text){if(e.deny)throw Error("denied");e.copied=text;}}};
+  vm.runInNewContext(source,{navigator,window:{CS,CSPages},document,fetch,crypto:require("node:crypto").webcrypto,
     confirm:()=>e.accept,Option:class {constructor(label,value){this.value=value;}}});
   e.pace.value=50;
   e.openStory.click();
@@ -139,4 +143,60 @@ test("numbered shots keep prompts, lettering and silent beats separate",async()=
   await e.add.click();
   assert.equal(project.panels.length,2);
   assert.doesNotMatch(project.panels[0].storyPrompt,/All clear/);
+});
+
+test("external scene prompt includes settings, copy works offline, invalid input keeps draft",async()=>{
+  const {e,project}=open();
+  e.enter("The pilot lands.");
+  e.toStyle.click();
+  assert.equal(e.rating.value,"PG-13");
+  e.count.value=2;
+  e.rating.value="R";
+  e.cast.value="Pilot wears blue.";
+  e.language.value="French";
+  await e.copyAI.click();
+  assert.match(e.copied,/Audience target R\./);
+  assert.match(e.copied,/French/);
+  assert.match(e.copied,/Pilot wears blue/);
+  assert.match(e.copied,/The pilot lands/);
+  assert.equal(e.requests,undefined);
+  e.answer.value="1. Outside | \n2. Close on pilot | Bonjour";
+  await e.applyAI.click();
+  assert.equal(e.stage(),2,e["fieldset output"].textContent);
+  e.answer.value="1. Wrong count |";
+  await e.applyAI.click();
+  assert.equal(e.draft.children[0].children[1].value,"Outside");
+  await e.add.click();
+  assert.equal(project.panels[0].storyRating,"R");
+  assert.doesNotMatch(project.panels[0].storyPrompt,/fully clothed/);
+});
+test("chapter exchange preserves scene provenance and page-only revision",async()=>{
+  const {e,project}=open();
+  await e.connect.click();await e.loadChapter.click();
+  e.rating.value="Unrated";e.deny=true;
+  await e.copyAI.click();
+  assert.equal(e.manualPrompt.hidden,false);
+  assert.match(e.manualPrompt.value,/Scene b/);
+  assert.doesNotMatch(e.manualPrompt.value,/hash-b/);
+  e.answer.value="1. Arrive | \n***\n1. Leave | Bye";
+  await e.applyAI.click();
+  assert.equal(e.stage(),2,e["fieldset output"].textContent);
+  e.next.click();
+  await e.copyAI.click();
+  assert.match(e.manualPrompt.value,/Leave/);
+  assert.doesNotMatch(e.manualPrompt.value,/Arrive/);
+  e.accept=true;e.answer.value="1. Exit | Bye";
+  await e.applyAI.click();await e.add.click();
+  assert.deepEqual(project.pages.map(p=>p.storySource.sha256),["hash-a","hash-b"]);
+  assert.match(project.panels[1].storyPrompt,/Exit/);
+  assert.equal(project.panels[0].storyRating,"Unrated");
+});
+test("all five audience guides agree with the render profiles",async()=>{
+  const {e}=open();
+  const profiles=require("../pipeline/story_ratings.json");
+  e.enter("Nightfall.");e.toStyle.click();
+  for(const rating of ["G","PG","PG-13","R","Unrated"]){
+    e.rating.value=rating;e.rating.onchange();await e.copyAI.click();
+    assert.ok(e.copied.includes(profiles[rating].guide));
+  }
 });

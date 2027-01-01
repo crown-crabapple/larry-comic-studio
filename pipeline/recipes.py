@@ -1830,7 +1830,16 @@ def view_picture(location, image, view=None, lighting=None, restyle=True, seed=1
 RECIPES["view_picture"] = view_picture
 
 
-def panel_background(location, prompt="", seed=1, storyboard=False):
+def _story_rating(rating):
+    import json
+    with open(os.path.join(os.path.dirname(__file__), "story_ratings.json"), encoding="utf-8") as stream:
+        profiles = json.load(stream)
+    if not isinstance(rating, str) or rating not in profiles:
+        raise ValueError("Unknown storyboard rating.")
+    return profiles[rating]
+
+
+def panel_background(location, prompt="", seed=1, storyboard=False, rating="PG-13"):
     """Empty panels (BACKLOG 37): a background from a prompt at the panel's size, in the app's style (Illustrious,
     ~30 s). Big panels render at ~1 MP and are scaled up. Saved to output/comic_studio/views/ (then
     POST /comic/api/empty_location/<id>/background makes it the panel's location picture)."""
@@ -1842,15 +1851,20 @@ def panel_background(location, prompt="", seed=1, storyboard=False):
     k = min(1.0, (1.15e6 / (W * H)) ** 0.5)
     w, h = max(512, int(W * k) // 64 * 64), max(512, int(H * k) // 64 * 64)
     p = b.project["prompt"]
+    if storyboard:
+        profile = _story_rating(rating)
+        positive = ", ".join(filter(None, (p["quality_pos"], profile["positive"], prompt)))
+        negative = ", ".join(filter(None, (p["quality_neg"], profile["negative"],
+                                           "text, watermark, speech bubble, lettering, comic grid")))
     G = {
         "set": {"class_type": "ComicPanelSettings", "inputs": {"aspect": "portrait"}},
         "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ["set", 0]}},
         "cl": {"class_type": "CLIPSetLastLayer", "inputs": {"clip": ["ck", 1], "stop_at_clip_layer": ["set", 7]}},
         "po": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["cl", 0], "text":
-               (f"{p['quality_pos']}, {prompt}" if storyboard else
+               (positive if storyboard else
                 f"{p['quality_pos']}, {prompt}, scenery, no humans, detailed background")}},
         "ne": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["cl", 0], "text":
-               (f"{p['quality_neg']}, nudity, naked, nsfw, lingerie, sexualized pose, pinup, fetish, explicit, text, watermark, speech bubble, lettering, comic grid" if storyboard else
+               (negative if storyboard else
                 f"{p['quality_neg']}, 1girl, 1boy, people, person, crowd, text, watermark")}},
         "el": {"class_type": "EmptyLatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
         "ks": {"class_type": "KSampler", "inputs": {"model": ["ck", 0], "positive": ["po", 0], "negative": ["ne", 0],
@@ -1919,7 +1933,7 @@ def _story_image(ref, bank):
     return path
 
 
-def story_cast(location, prompt, references, seed=1):
+def story_cast(location, prompt, references, seed=1, rating="PG-13"):
     from PIL import Image
     from qwen_edit import edit_graph
     bank = Bank(BANK_ROOT)
@@ -1933,7 +1947,8 @@ def story_cast(location, prompt, references, seed=1):
     size = tuple(max(256, round(v * scale / 16) * 16) for v in (w, h))
     pics = [_story_image(r, bank) for r in references]
     names = ". ".join(f'Image {i+1} shows {r["name"]}' for i, r in enumerate(references))
-    instruction = (f"{names}. Draw one new comic panel. Preserve each person's exact facial features, "
+    guide = _story_rating(rating)["guide"]
+    instruction = (f"{names}. Draw one new comic panel. {guide}  Preserve each person's exact facial features, "
                    f"hair, clothing and colors. Change pose, framing and setting to match this shot: {prompt}. "
                    "Show only one instance of each person. No text, frames or lettering.")
     graph = edit_graph(instruction, *pics, size=size, seed=int(seed), steps=4,

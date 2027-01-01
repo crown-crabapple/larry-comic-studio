@@ -3907,8 +3907,9 @@ Cancel = render them first (Render all)`)) {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
       onProgress(label);
       const references = panel.storyCast || [];
+      const rating = panel.storyRating ?? "PG-13";
       const im = await runRecipe(references.length ? "story_cast" : "panel_background",
-        references.length ? {location, prompt, seed, references} : {location, prompt, seed, storyboard:true},
+        references.length ? {location, prompt, seed, references, rating} : {location, prompt, seed, storyboard:true, rating},
         msg => onProgress(label + " · " + msg), label);
       if (!im.subfolder?.replaceAll("\\", "/").startsWith("comic_studio/layers"))
         throw Error("Restart ComfyUI with the updated storyboard recipe.");

@@ -1,0 +1,27 @@
+{
+  "G": {
+    "guide": "All ages. Gentle conflict, mild peril, kind language, fully clothed characters. No blood, sexual content or substance use.",
+    "positive": "family-friendly, gentle action, fully clothed",
+    "negative": "blood, gore, injury, horror, weapons, drugs, alcohol, smoking, profanity, nudity, suggestive pose, nsfw"
+  },
+  "PG": {
+    "guide": "Mild danger, brief scares and mild language. Keep injuries offscreen and romance innocent. No nudity or sexual content.",
+    "positive": "mild adventure, non-graphic action, fully clothed",
+    "negative": "blood, gore, graphic injury, intense horror, drug use, nudity, suggestive pose, nsfw"
+  },
+  "PG-13": {
+    "guide": "Teen audience. Moderate action, brief blood, restrained language and implied romance. No graphic injury, nudity or sexual imagery.",
+    "positive": "cinematic action, restrained violence, fully clothed",
+    "negative": "gore, dismemberment, graphic wounds, nudity, nsfw, lingerie, sexualized pose, pinup, fetish, explicit"
+  },
+  "R": {
+    "guide": "Mature themes, strong language, violence and adult intimacy may appear when supported by the story. Keep sexual activity offscreen and avoid gratuitous detail.",
+    "positive": "mature dramatic storytelling",
+    "negative": "explicit sexual activity, gratuitous gore"
+  },
+  "Unrated": {
+    "guide": "No additional audience restrictions. Follow the source without escalating it. Provider safeguards still apply.",
+    "positive": "",
+    "negative": ""
+  }
+}

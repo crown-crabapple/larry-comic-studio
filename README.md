@@ -10,6 +10,16 @@ Install this fork **in place of** the upstream custom node using the installatio
 4. **Render** — After appending, render immediately or choose **Edit page**. To resume later, select a page and open **Story to page → Render**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page → Render** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
+### Copy a prompt for another AI
+
+In **Cast & style**, set the panel count, visual notes and audience, then choose **Copy AI prompt**. Paste it into your preferred AI, copy the numbered reply back into **Paste AI storyboard** and click **Import AI shots**. You can use this with a long scene even if local splitting is unavailable. A chapter uses the planned shot counts and a line containing only `***` between pages. In **Storyboard**, copying and importing applies to the current page only. Check the cast matches after importing.
+
+Copying uses the clipboard or shows a manual copy field. It includes source text, notes, names and relevant draft text, without reference images or connection settings. Only paste material you want the other service to receive. No configured AI provider is needed for this workflow.
+
+### Audience ratings
+
+Choose **G**, **PG**, **PG-13** (default), **R** or **Unrated**. The rating guides the external prompt, built-in AI and both artwork recipes. New shots store the rating when appended. Existing art and text stay unchanged. Re-adapt a draft to revise its content after changing the rating. **Unrated** omits additional audience restrictions, while existing model, provider and checkpoint settings still apply. These are creative targets, not certified classifications or automatic output moderation. Check the results before sharing.
+
 ### Book dashboard and downloads
 
 Open a project and choose **Book dashboard**. The whole book starts selected. Choose a chapter to select its pages, use checkboxes to refine the selection, or click a thumbnail to edit that page. The meter counts frames with artwork, including storyboard drafts. **Render empty shots** fills only selected storyboard shots that have a location and no layers. Stop after the current shot and repeat to resume.
