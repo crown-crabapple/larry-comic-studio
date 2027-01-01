@@ -18,6 +18,8 @@ Open **Story to page → Cast & style → Render model**. New stories start on *
 
 In **Render**, leave the saved models selected or override them for the empty shots in a page or chapter run. Successful renders save the choice on the shot. The dashboard follows saved choices. Older shots without a selection use the project default. Existing layers are preserved.
 
+After each storyboard shot renders, its balloon moves clear of the faces found and its tail points at the likely speaker. Choose the speaker of each shot in the storyboard: a ticked cast member, the person on the left or right, the largest person, or a voice from off panel. A cast name also goes into the shot's prompt, so the art places that character. For left or right, say in the shot who stands where. Check the result, because the model can still swap people. Left on **guess**, the speaker comes from the shot's wording and the size of each figure. Select a balloon and use **Aim at next person** to correct it. Balloons you have moved stay where you put them. This uses the face and person YOLO detectors.
+
 **FLUX.2 Klein 4B** draws storyboard shots with or without cast pictures, in any art style. It has no negative prompt, so a rating can only steer it with positive words. Check the results. The menu shows it when these files are in ComfyUI's models folder:
 
 | Folder | File | From huggingface.co |

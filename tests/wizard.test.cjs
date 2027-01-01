@@ -43,7 +43,7 @@ function open() {
     return {default:"original",checkpoints:["original","ink.safetensors"],missing:e.missing||[],kleinMissing:e.kleinMissing};
   }};
   const CSPages={
-    storyPage(rows,rtl,name){return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
+    storyPage(rows,rtl,name){if(name!=="Preview")(e.rows??=[]).push(...rows);return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
     pageStatus(p){return {total:p.frames.length,ready:0,pending:p.frames};},
     selectPage(id){e.selected=id;}
   };
@@ -250,4 +250,21 @@ test("available models refresh, persist on shots and stay separate from art dire
   assert.match(project.panels[0].storyPrompt,/Graphic novel/);
   assert.doesNotMatch(project.panels[0].storyPrompt,/safetensors/);
   assert.equal(e.renderModel.value,"saved");
+});
+
+test("the speaker choice survives Back and page changes and reaches the saved shot",async()=>{
+  const {e,project}=open();
+  await e.connect.click();await e.loadChapter.click();await e.build.click();
+  const card=()=>e.draft.children[0];
+  assert.equal(card().children[4].value,"guess");
+  card().children[2].value="Hey.";card().children[4].value="right";
+  e.next.click();
+  assert.equal(card().children[4].value,"guess");
+  e.previous.click();
+  assert.equal(card().children[4].value,"right");
+  e.back.click();await e.build.click();
+  assert.equal(card().children[4].value,"right");
+  e.accept=true;await e.add.click();
+  assert.deepEqual(e.rows.map(r=>r.speaker),["right",undefined]);
+  assert.equal(project.pages.length,2);
 });

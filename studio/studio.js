@@ -3934,6 +3934,10 @@ Cancel = render them first (Render all)`)) {
       save();
       draw();
       renderPanelList();
+      try {
+        onProgress(label + " · Aiming balloons");
+        if (await globalThis.CSBalloons?.aimPanel(page, panel, im.url) && S.project === project) { save(); draw(); }
+      } catch (e) { console.warn("[Comic Studio] balloon stays where it was:", e.message); }   // the artwork is already saved
       done++;
     }
     return {done, total:jobs.length};

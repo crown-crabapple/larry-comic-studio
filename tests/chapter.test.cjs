@@ -53,3 +53,20 @@ test("chapter selection, stop and resume ignore unrelated pages and existing art
   assert.equal(await renderBatch(project,targets,render,()=>{},()=>false),0);
   assert.equal(new Set(seen).size,2);
 });
+
+const {speakerPlan} = vm.runInNewContext(core+";({speakerPlan})");
+test("the speaker becomes a place in the picture and a line in the prompt",()=>{
+  const refs=[{name:"Mara Voss"},{name:"Leo"}], row=(speaker,shot,more)=>speakerPlan({speaker,shot,text:"Hey.",type:"speech",refs,...more});
+  assert.equal(row("guess","Mara sits.").speaker,undefined);
+  assert.equal(row("guess","Mara sits.").shot,"Mara sits.");
+  for(const side of ["left","right","main"])assert.deepEqual({...row(side,"Two people sit")},{speaker:side,shot:"Two people sit"});
+  assert.equal(row("cast:Leo","Mara looks at Leo.").speaker,"right");
+  assert.equal(row("cast:Mara Voss","Mara looks at Leo.").speaker,"left");
+  assert.equal(row("cast:Mara Voss","Mara sits on the right. Leo stands.").speaker,"right");
+  assert.equal(row("cast:Leo","Mara sits on the right. Leo stands.").speaker,"left");
+  assert.match(row("cast:Leo","Mara looks at Leo.").shot,/Leo is on the right and is talking\. Mara Voss is on the left\.$/);
+  assert.equal(row("cast:Leo","Leo sits.",{refs:[refs[1]]}).speaker,"main");
+  assert.equal(row("cast:Gone","Leo sits.").speaker,undefined);
+  assert.equal(row("off","An empty bar.").shot,"An empty bar.");
+  for(const more of [{text:""},{type:"caption"}])assert.equal(row("left","Night.",more).speaker,undefined);
+});

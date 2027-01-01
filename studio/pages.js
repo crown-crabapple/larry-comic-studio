@@ -278,8 +278,8 @@
   function mousemove(e, m) {
     const d = S.drag; if (!d || !d.page) return;
     const [x, y] = m;
-    if (d.tail) { d.tail.tail = { x, y }; }
-    else if (d.bubble) { const b = d.bubble; b.x = x - d.dx; b.y = y - d.dy; if (b.tail) b.tail = { x: b.x + d.tdx, y: b.y + d.tdy }; }
+    if (d.tail) { d.tail.tail = { x, y }; delete d.tail.auto; }
+    else if (d.bubble) { const b = d.bubble; delete b.auto; b.x = x - d.dx; b.y = y - d.dy; if (b.tail) b.tail = { x: b.x + d.tdx, y: b.y + d.tdy }; }
     else if (d.frame) { d.frame.ox = d.ox + (x - d.sx) / d.frame.w; d.frame.oy = d.oy + (y - d.sy) / d.frame.h; }
   }
   function mouseup() { CS.renderProps(); CS.save(); }
@@ -340,6 +340,7 @@
         <div class="row"><span>Line (mm)</span><input class="num" inputmode="decimal" id="bLine" min="0" max="3" step="0.05" value="${b.line == null ? 0.35 : b.line}"></div>
         <div class="row"><span>Width, height</span><span><input class="num" inputmode="decimal" id="bW" value="${Math.round(b.w / p.dpi * 25.4)}">
           <input class="num" inputmode="decimal" id="bH" value="${Math.round(b.h / p.dpi * 25.4)}"> mm</span></div>
+        ${window.CSBalloons?.speaks(b) ? '<div class="btns"><button id="bAim">Aim at speaker</button><button id="bNext">Aim at next person</button></div>' : ""}
         <div class="btns"><button id="bFront">To front</button><button class="danger" id="bDel">Delete</button></div>
         <p class="note">Drag the bubble to move it; drag the blue dot to aim the tail at the speaker.</p>`;
       $("bType").onchange = upd((t) => { b.type = t.value; if (!b.tail && b.type !== "caption") b.tail = { x: b.x, y: b.y + b.h * 1.4 }; });
@@ -351,6 +352,17 @@
       $("bH").onchange = upd((t) => (b.h = mm(p, Math.max(5, +t.value))));
       $("bFront").onclick = upd(() => { p.bubbles = p.bubbles.filter((x) => x !== b).concat([b]); });
       $("bDel").onclick = () => deleteSel();
+      for (const [id, step] of [["bAim", 0], ["bNext", 1]]) if ($(id)) $(id).onclick = async () => {
+        const project = S.project;
+        $("bAim").disabled = $("bNext").disabled = true;
+        CS.status("Looking for people in this panel...");
+        try {
+          const n = await window.CSBalloons.aimOne(p, b, project, panelImageUrl, step);
+          CS.status(`Tail aimed. ${n} ${n === 1 ? "person" : "people"} found.`);
+          if (S.project === project) { CS.draw(); CS.save(); }
+        } catch (e) { CS.status(e.message); }
+        if (S.project === project && S.psel?.id === b.id) renderProps();
+      };
       return;
     }
     const [W, H] = dims(p);
@@ -509,7 +521,7 @@
         if(size===5 || (h<=maxH && (!ctx || lines.every(line=>ctx.measureText(line).width<=w*.72))))break;
       }
       h=Math.min(maxH,h);
-      p.bubbles.push({ id: puid++, type: row.type, text: row.text, x, y, w, h, size, font: "Arial",
+      p.bubbles.push({ id: puid++, auto: true, type: row.type, text: row.text, ...(row.speaker ? { speaker: row.speaker } : {}), x, y, w, h, size, font: "Arial",
         tail: { x: x + w * (rtl ? .7 : .3), y: y + h + 70 } });
     });
     return p;

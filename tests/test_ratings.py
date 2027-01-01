@@ -35,7 +35,7 @@ bank = MagicMock()
 bank.project = {"prompt": {"quality_pos": "quality", "quality_neg": "blur"}}
 bank.assemble_location.return_value = {"plate": None}
 bank.location_ids.return_value = ["loc"]
-recipe = extract(recipes, {"_story_rating", "panel_background", "story_cast", "story_canvas", "story_models", "story_klein", "_klein_missing"},
+recipe = extract(recipes, {"_story_rating", "panel_background", "story_cast", "story_canvas", "story_models", "story_klein", "_klein_missing", "story_people"},
                  Bank=lambda _: bank, BANK_ROOT="", KLEIN=klein, _story_image=lambda ref, b: "example")
 image = MagicMock()
 image.open.return_value.__enter__.return_value.size = (512, 512)
@@ -117,6 +117,15 @@ with patch.dict(sys.modules, modules):
                 dict(location="loc", rating="typo")):
         try:
             recipe.story_klein(prompt="city", **bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"Accepted {bad}")
+    graph = recipe.story_people("a_klein_00001_.png", "comic_studio\\layers")["prompt"]
+    assert graph["image"]["inputs"]["image"] == "comic_studio/layers/a_klein_00001_.png [output]"
+    assert all(v[0] in graph for n in graph.values() for v in n["inputs"].values() if isinstance(v, list))
+    for bad in (("../secret.png",), ("a.png", "../.."), ("a.png", "", "etc"), ("/etc/passwd",)):
+        try:
+            recipe.story_people(*bad)
         except ValueError:
             continue
         raise AssertionError(f"Accepted {bad}")

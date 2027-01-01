@@ -2066,6 +2066,25 @@ def story_klein(location, prompt, references=None, seed=1, rating="PG-13"):
     return {"prompt": G, "output_node": "out"}
 
 
+def story_people(filename, subfolder="", type="output"):
+    """Find faces and people in a finished picture. Each one comes back as its own mask picture."""
+    path = "/".join(filter(None, (subfolder.replace("\\", "/"), filename)))
+    if type not in ("output", "input", "temp") or ".." in path or not _re.fullmatch(r"[\w][\w ./()-]*", path):
+        raise ValueError("Unknown picture.")
+    G = {"image": {"class_type": "LoadImage", "inputs": {"image": f"{path} [{type}]"}}}
+    for out, model, slot, threshold in (("faces", "bbox/face_yolov8m.pt", 0, 0.4), ("bodies", "segm/person_yolov8m-seg.pt", 1, 0.5)):
+        kind = ("bbox", "segm")[slot]
+        G[out + "_model"] = {"class_type": "UltralyticsDetectorProvider", "inputs": {"model_name": model}}
+        G[out + "_segs"] = {"class_type": kind.capitalize() + "DetectorSEGS", "inputs": {
+            kind + "_detector": [out + "_model", slot], "image": ["image", 0], "threshold": threshold, "dilation": 0,
+            "crop_factor": 1.0, "drop_size": 10, "labels": "all"}}
+        G[out + "_masks"] = {"class_type": "ImpactSEGSToMaskList", "inputs": {"segs": [out + "_segs", 0]}}
+        G[out + "_pictures"] = {"class_type": "MaskToImage", "inputs": {"mask": [out + "_masks", 0]}}
+        G[out] = {"class_type": "PreviewImage", "inputs": {"images": [out + "_pictures", 0]}}
+    return {"prompt": G, "output_node": "faces"}
+
+
+RECIPES["story_people"] = story_people
 RECIPES["story_klein"] = story_klein
 RECIPES["story_canvas"] = story_canvas
 RECIPES["story_cast"] = story_cast

@@ -49,6 +49,7 @@
 #storyboard article .line:empty{display:none}
 #storyboard article .line{margin:0}
 #storyboard article textarea{margin:0}
+#storyboard article .speaker{grid-column:3 / -1}
 #storyboard article:focus-within{border-color:#67c4ff}
 @media(max-width:760px){#storyboard nav b,#storyboard aside{display:none}#storyboard .reviewGrid{display:block}#storyboard article{grid-template-columns:26px minmax(0,1fr)}#storyboard article>*:nth-child(n+3){grid-column:2}#storyboard .wizardFoot{flex-wrap:wrap}#storyboard .wizardBody{padding:12px}#storyboard .line .grow{flex-basis:100%}}
 #storyboard #layoutPreview{position:relative}
@@ -330,7 +331,7 @@
   bind("applyAI",()=>{
     const plan=externalPlan(), result=parseAnswer(val("answer"),plan);
     if(draftExists() && !confirm(stage===2?"Replace this page's shots and re-match cast?":"Replace the current draft and re-match cast?"))return report("Kept draft.");
-    if(stage===2){show(result[0].rows);resetExchange();}
+    if(stage===2){show(keepSpeakers(result[0].rows));resetExchange();}
     else if(val("format")==="chapter")openPlan(result,val("chapterName")||"Chapter");
     else {resetPlan();show(result[0].rows);}
     built=key();appended=false;
@@ -468,7 +469,7 @@
   el("source").oninput=()=>{origin=null;imported=null;sourceSummary();syncSteps();};
   for (const id of ["format","count","pace","chapterName"])el(id).oninput=estimate;
   el("match").onclick=()=>{
-    for(const card of el("draft").children)card.lastElementChild.replaceWith(castPicker(card.children[1].value));
+    for(const card of el("draft").children){card.lastElementChild.replaceWith(castPicker(card.children[1].value));fillSpeaker(card);}
     report("Names matched on this page. Check pronouns and off-screen references.");
   };
   bind("build",()=>{
@@ -505,6 +506,20 @@
     }
     return box;
   }
+  // Who the balloon belongs to. Names come from the cast ticked in the shot.
+  function fillSpeaker(card, choice) {
+    const pick = card.children[4], was = choice || pick.value || "guess";
+    const list = [["guess","Speaker: guess"], ...checked(card.lastElementChild).map(r => ["cast:"+r.name,"Speaker: "+r.name]),
+      ["left","Speaker: person on the left"],["right","Speaker: person on the right"],["main","Speaker: largest person"],["off","Speaker: off panel"]];
+    pick.replaceChildren(...list.map(([v,t]) => new Option(t,v)));
+    pick.value = list.some(([v]) => v === was) ? was : "guess";
+    pick.disabled = ["caption","radio"].includes(card.children[3].value) || !card.children[2].value.trim();
+  }
+  // AI revisions return shots and lettering only. Keep the speaker of every line that stayed the same.
+  function keepSpeakers(rows) {
+    const old = capture();
+    return rows.map((r,i) => old[i] && old[i].text === r.text ? {...r,speaker:old[i].speaker} : r);
+  }
   const checked = box => Array.from(box.querySelectorAll("input:checked"), t => t.castRef);
   function refreshCast(newRef) {
     el("roster").replaceChildren();
@@ -521,6 +536,7 @@
       const shot = card.children[1].value, picks = checked(card.lastElementChild);
       if (newRef && matchNames(shot, roster).includes(newRef)) picks.push(newRef);
       card.lastElementChild.replaceWith(castPicker(shot, picks));
+      fillSpeaker(card);
     }
   }
   async function uploadCast(file) {
@@ -623,15 +639,36 @@
     return done;
   }
 
+  // Turn the chosen speaker into a place in the picture. Only a cast name changes the prompt, so the art puts them
+  // there. Words such as "the person on the left is talking" can make the model draw an extra person.
+  function speakerPlan(row) {
+    const pick = row.speaker || "guess";
+    if (pick === "guess" || !row.text || ["caption","radio"].includes(row.type)) return {shot:row.shot};
+    const say = (speaker, words) => ({speaker, shot:row.shot.trim().replace(/([^.!?…])$/u,"$1.")+" "+words});
+    if (!pick.startsWith("cast:")) return {speaker:pick, shot:row.shot};
+    const name = pick.slice(5), refs = row.refs || [];
+    if (!refs.some(r => r.name === name)) return {shot:row.shot};
+    const other = refs.find(r => r.name !== name)?.name;
+    if (!other) return say("main",name+" is the largest figure and is talking.");
+    // With two cast members, a side written in the shot wins. Otherwise the first one named stands on the left.
+    const at = n => { const i = row.shot.toLowerCase().indexOf(n.toLowerCase().split(/\s+/)[0]); return i < 0 ? Infinity : i; };
+    const sideOf = (n, o) => {
+      const from = at(n), stop = at(o) > from ? at(o) : Infinity;
+      return from === Infinity ? "" : row.shot.slice(from,stop).match(/\b(?:on|to|at) the (left|right)\b/i)?.[1].toLowerCase() || "";
+    };
+    const flip = {left:"right",right:"left"};
+    const side = sideOf(name,other) || flip[sideOf(other,name)] || (at(name) <= at(other) ? "left" : "right");
+    return say(side,name+" is on the "+side+" and is talking. "+other+" is on the "+flip[side]+".");
+  }
   async function preparePages(project, groups, style, rtl, batch, title, makePage, createLocation, progress, rating="PG-13", model="auto") {
     const newPages = [], panels = [];
     const total = groups.reduce((n,g) => n + g.rows.length,0);
     for (const [i,group] of groups.entries()) {
       const rows = group.rows.map(r => {
-        const id = "p"+batch+"_"+panels.length.toString(36);
+        const id = "p"+batch+"_"+panels.length.toString(36), {shot,speaker} = speakerPlan(r);
         panels.push({id, name:"Shot "+(project.panels.length+panels.length+1), layers:[],
-          storyCast:r.refs, storyRating:rating, storyModel:model, storyPrompt:[style,r.shot,"Single comic panel, natural poses, faces clear of upper corners, no text or lettering"].filter(Boolean).join("\n")});
-        return {...r,id};
+          storyCast:r.refs, storyRating:rating, storyModel:model, storyPrompt:[style,shot,"Single comic panel, natural poses, faces clear of upper corners, no text or lettering"].filter(Boolean).join("\n")});
+        return {...r,id,speaker};
       });
       const page = makePage(rows,rtl,title ? title+" · "+(i+1) : "Story "+(project.pages.length+1));
       page.id = "pg"+batch+"_"+i;
@@ -658,7 +695,7 @@
     el("draft").replaceChildren();
   }
   function capture() {
-    return read().map((r,i) => ({...r,refs:checked(el("draft").children[i].lastElementChild)}));
+    return read().map((r,i) => ({...r,refs:checked(el("draft").children[i].lastElementChild),speaker:el("draft").children[i].children[4].value}));
   }
   function review(i) {
     if (el("draft").children.length) chapter.pages[current].rows = capture();
@@ -831,7 +868,12 @@
       card.children[0].textContent = i+1;
       card.children[1].value = r.shot; card.children[2].value = r.text;
       card.children[3].append(...types.map(t => new Option(t,t,false,t===r.type)));
-      card.append(castPicker(r.shot,r.refs));
+      const speaker = document.createElement("select");
+      speaker.className = "speaker"; speaker.setAttribute("aria-label","Speaker");
+      speaker.title = "Who says this line. The balloon's tail points at them. A cast name is also placed in the picture. For left or right, say in the shot who stands where.";
+      card.append(speaker, castPicker(r.shot,r.refs));
+      fillSpeaker(card, r.speaker || "guess");
+      card.onchange = e => { if (e.target !== speaker) fillSpeaker(card); };
       return card;
     }));
     preview();
@@ -874,7 +916,7 @@
       if(!Array.isArray(result.panels) || result.panels.length!==+spec.count || result.panels.some(r=>typeof r?.shot!=="string" || typeof r.text!=="string"))throw Error("Invalid model response. Kept draft.");
       resetPlan();
     }
-    show(result.panels);
+    show(fresh ? result.panels : keepSpeakers(result.panels));
     built=key();appended=false;go(2);
     if (typeof result.cast === "string" && result.cast.trim()) el("cast").value = result.cast;
   }
