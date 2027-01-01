@@ -21,7 +21,7 @@
     manga5: { name: "Manga 5", rows: [{ h: 1, cols: [1, 1.4] }, { h: 1.3, cols: [1] }, { h: 1, cols: [1.6, 1] }] },
     manga6: { name: "Manga 6", rows: [{ h: 1, cols: [1.5, 1] }, { h: 1, cols: [1, 1, 1] }, { h: 1.2, cols: [1, 1.5] }] },
   };
-  const BUBBLES = ["speech", "thought", "shout", "caption"];
+  const BUBBLES = ["speech", "thought", "shout", "caption", "whisper", "radio"];
   const FONTS = ["Comic Sans MS", "Segoe UI", "Arial", "Arial Black", "Georgia"];
   const mm = (p, v) => (v * p.dpi) / 25.4;
   const imgCache = {};
@@ -159,8 +159,9 @@
     const out = [];
     for (const para of String(text || "").split("\n")) {
       let line = "";
-      for (const word of para.split(/\s+/)) {
-        const t = line ? line + " " + word : word;
+      const japanese = /[\u3040-\u30ff\u3400-\u9fff]/.test(para);
+      for (const word of japanese ? Array.from(para) : para.split(/\s+/)) {
+        const t = line ? line + (japanese ? "" : " ") + word : word;
         if (g.measureText(t).width > maxW && line) { out.push(line); line = word; } else line = t;
       }
       out.push(line);
@@ -213,6 +214,8 @@
     g.save();
     g.lineJoin = "round"; g.strokeStyle = "#000"; g.fillStyle = b.type === "caption" ? "#fff9d6" : "#fff";
     g.lineWidth = sw * 2;                                              // outline of the merged shape: stroke all, then fill all
+    if (b.type === "whisper") g.setLineDash([sw * 4, sw * 3]);
+    if (b.type === "radio") g.strokeStyle = "#286599";
     if (b.line !== 0) {
       bubblePath(g, b, k, ox, oy); g.stroke();
       g.beginPath(); if (tailPath(g, b, k, ox, oy)) g.stroke();
@@ -222,6 +225,7 @@
     const fs = ((b.size || 9) * p.dpi / 72) * k;                       // points -> page px -> output px
     g.font = `${b.type === "shout" ? "bold " : ""}${fs}px "${b.font || (b.type === "caption" ? "Segoe UI" : "Comic Sans MS")}"`;
     g.fillStyle = "#000"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.direction = p.dir === "rtl" ? "rtl" : "ltr";
     const inner = b.w * k * (b.type === "caption" ? 0.88 : 0.72);
     const lines = wrapLines(g, b.text, inner), lh = fs * 1.18;
     const cx = ox + (b.x + b.w / 2) * k, cy = oy + (b.y + b.h / 2) * k;
@@ -292,7 +296,7 @@
     const isSel = (k, id) => S.psel && S.psel.kind === k && S.psel.id === id;
     $("layers").innerHTML =
       p.bubbles.slice().reverse().map((b) => `<div class="layer ${isSel("bubble", b.id) ? "sel" : ""}" data-k="bubble" data-id="${b.id}">
-        ${CS.layerIcon("bubble")}<span class="thumb" style="background:#fff;border-radius:50%"></span><span class="name">${b.type}: ${String(b.text).slice(0, 26)}</span></div>`).join("") +
+        ${CS.layerIcon("bubble")}<span class="thumb" style="background:#fff;border-radius:50%"></span><span class="name">${b.type}: ${CS.esc(String(b.text).slice(0, 26))}</span></div>`).join("") +
       p.frames.map((f, i) => {
         const pn = f.panelId && S.project.panels.find((q) => q.id === f.panelId), url = f.panelId && panelImageUrl(f.panelId);
         return `<div class="layer ${isSel("frame", f.id) ? "sel" : ""}" data-k="frame" data-id="${f.id}">
@@ -481,6 +485,52 @@
 
   function drawThumb(g, k) { const p = page(); if (p) drawPage(g, p, k, 0, 0, false); }   // minimap
 
-  window.CSPages = { draw, drawThumb, size, mousedown, mousemove, mouseup, deleteSel, renderLayers, renderProps, setMode, renderPageBar, ensurePage, renderList, addPage, renamePage, dupPage, deletePage };
+  // Larry Comic Studio, 2026-12-31. Keep native IDs, layout and export drawing.
+  function storyPage(rows, rtl, name) {
+    bumpIds();
+    const p = newPage(name);
+    p.dir = rtl ? "rtl" : "ltr";
+    applyTemplate(p, ["", "splash", "tiers2", "bigtop", "grid4", "manga5", "grid6"][rows.length]);
+    rows.forEach((row, i) => {
+      const f = p.frames[i];
+      f.panelId = row.id;
+      if (!row.text) return;
+      const w = f.w * .81, h = Math.min(350, f.h * .42);
+      const x = f.x + (f.w - w) / 2, y = f.y + 24;
+      const size = Math.max(5, Math.min(10, Math.floor(Math.sqrt(w * h * .32 / row.text.length) * 72 / p.dpi)));
+      p.bubbles.push({ id: puid++, type: row.type, text: row.text, x, y, w, h, size, font: "Arial",
+        tail: { x: x + w * (rtl ? .7 : .3), y: y + h + 70 } });
+    });
+    return p;
+  }
+
+  async function printStory(booklet) {
+    const p = page();
+    if (!p) throw Error("Select a page first.");
+    const urls = [...new Set(p.frames.map(f => f.panelId && panelImageUrl(f.panelId, p)).filter(Boolean))];
+    for (const url of urls) {
+      getImg(url, CS.draw);
+      await imgCache[url].decode();
+    }
+    const c = document.createElement("canvas");
+    [c.width, c.height] = dims(p).map(Math.round);
+    drawPage(c.getContext("2d"), p, 1, 0, 0, false);
+    const sheet = document.createElement("iframe");
+    sheet.style.cssText = "position:fixed;width:1px;height:1px;bottom:0;border:none";
+    document.body.append(sheet);
+    const doc = sheet.contentDocument;
+    doc.head.innerHTML = "<style>@page{margin:8mm}body{margin:0}section{height:98vh;break-after:page;display:flex;flex-direction:column;align-items:center;justify-content:space-around}section:last-child{break-after:auto}canvas{max-width:100%;object-fit:contain}</style>";
+    let group;
+    (booklet ? p.frames : [{x:0,y:0,w:c.width,h:c.height}]).forEach((f,i) => {
+      if (!(i % 2)) group = doc.body.appendChild(doc.createElement("section"));
+      const out = group.appendChild(doc.createElement("canvas"));
+      out.width = f.w; out.height = f.h; out.style.height = booklet ? "47vh" : "97vh";
+      out.getContext("2d").drawImage(c,f.x,f.y,f.w,f.h,0,0,out.width,out.height);
+    });
+    sheet.contentWindow.onafterprint = () => sheet.remove();
+    sheet.contentWindow.print();
+  }
+
+  window.CSPages = { storyPage, printStory, draw, drawThumb, size, mousedown, mousemove, mouseup, deleteSel, renderLayers, renderProps, setMode, renderPageBar, ensurePage, renderList, addPage, renamePage, dupPage, deletePage };
   wire();
 })();

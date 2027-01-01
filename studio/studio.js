@@ -441,7 +441,7 @@
       <p class="note">A new size or color gives a plain picture again; characters, crowds and prompt areas keep their place
         relative to the panel. Sizes are rounded to multiples of 8 (256 to 2048).</p>
       <h3 style="margin-top:10px">Background</h3>
-      <textarea id="epPrompt" rows="3" style="width:100%" placeholder="e.g. a quiet park at sunset, benches, cherry trees">${esc(d ? d.prompt : bg.prompt || "")}</textarea>
+      <textarea id="epPrompt" rows="3" style="width:100%" placeholder="e.g. a quiet park at sunset, benches, cherry trees">${esc(d ? d.prompt : bg.prompt || curPanel()?.storyPrompt || "")}</textarea>
       <div class="row ar" style="display:flex;gap:6px;align-items:center"><span>Seed</span><input id="epSeed" class="num" inputmode="decimal" value="${d ? d.seed : bg.seed || Math.floor(Math.random() * 1e6)}" style="width:90px">
         <button id="epNewSeed" class="mini">New seed</button></div>
       <div class="btns"><button id="epRender" class="primary"${S.epBusy ? " disabled" : ""}>${S.epBusy ? "Rendering..." : bg.prompt ? "Render again" : "Render background"}</button>

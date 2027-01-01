@@ -1,3 +1,33 @@
+# Larry Comic Studio
+
+This GPL-3.0 fork of [Starkpt's Comic Studio](https://github.com/Starkpt/comfyui-comic-studio) adds **Story to page** to the existing ComfyUI editor. Changes dated 2026-12-31. The story workflow draws inspiration from [Comic Studio AI](https://github.com/RobinaMirbahar/Comic-Studio-Ai). All artwork uses the existing ComfyUI pipeline.
+
+Install this fork **in place of** the upstream custom node using the installation instructions below. Running both registers duplicate routes. Restart ComfyUI and open http://127.0.0.1:8188/comic. Create or open a project, then choose **Story to page**.
+
+1. Paste a scene or load it from Larry. Optionally add selected codex entries and shorten them to visual details. Changing the scene keeps the cast notes.
+2. Choose 1–6 panels. **Split locally** distributes prose and extracts the first double-quoted line in each shot. Fill empty shots by hand. **Generate / revise with AI** is optional. Use it for writing from a premise, interpreting an image, translation and revision. Review the generated cast notes before appending.
+3. Edit the shots, lettering and bubble types. **Append editable page** creates native panels and a page. Existing pages stay in place. Drafts are temporary until appended. The project stores shot prompts including notes, lettering and source IDs/hash. Review those before sharing a project.
+4. Open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
+5. Select a page, reopen **Story to page** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
+
+### Optional configuration
+
+Set these environment variables for the process launching ComfyUI, then restart it. Use a trusted local installation. The adapter only accepts same-origin loopback requests. Do not expose it via a reverse proxy. Anyone with access to the local editor can use the configured credentials.
+
+| Variable | Value |
+| --- | --- |
+| LARRY_URL | StoryForge base address, HTTPS or loopback HTTP |
+| LARRY_TOKEN | Read-only plugin token scoped to selected books (Settings → Plugins) |
+| LARRY_CHAT_URL | Full OpenAI-compatible chat completions endpoint, HTTPS or loopback HTTP |
+| LARRY_CHAT_MODEL | Model identifier. Choose a vision model for image references |
+| LARRY_CHAT_KEY | Optional bearer token for the chat endpoint |
+
+The Larry adapter only issues GET requests. The AI button sends scene text, notes, draft, instructions and optional resized reference to the configured model, which may charge for use. Dictation depends on browser support and may use an online service. Manual layout needs neither integration. No automatic character training or image identity guarantee. If panel preparation fails, unused blank locations may remain in the bank.
+
+Run `node --test tests/storyboard.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
+
+---
+
 # Comic Studio for ComfyUI
 
 **A comic and manga panel app that runs inside ComfyUI.** Place your characters on a location, pick poses, render,
