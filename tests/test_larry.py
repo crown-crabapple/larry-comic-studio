@@ -1,5 +1,6 @@
 """Run with python tests/test_larry.py. No live credentials or ComfyUI required."""
 import asyncio
+import tempfile
 import json
 import os
 from pathlib import Path
@@ -77,7 +78,7 @@ async def check():
     print("StoryForge, model routing, path and origin checks passed")
 
 
-with patch.dict(os.environ, {"LARRY_URL":"https://test.invalid/api/v1", "LARRY_TOKEN":"test",
+with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"LOCALAPPDATA":tmp, "LARRY_URL":"https://test.invalid/api/v1", "LARRY_TOKEN":"test",
                              "LARRY_CHAT_URL":"http://localhost:8000/v1/chat/completions",
                              "LARRY_CHAT_MODEL":"mock"}, clear=True):
     asyncio.run(check())

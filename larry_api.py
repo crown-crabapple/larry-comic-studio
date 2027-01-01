@@ -15,14 +15,164 @@ def local(host):
     return host in ("localhost", "127.0.0.1", "::1")
 
 
-def endpoint(key):
-    url = os.getenv(key, "").strip().rstrip("/")
-    parts = urlsplit(url)
-    if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment or (
-        parts.scheme != "https" and not (parts.scheme == "http" and local(parts.hostname))
-    ):
-        raise ValueError(f"Set {key} to an HTTPS or local HTTP address and restart ComfyUI.")
+# Connection settings stay outside the project, model and web directories.
+_SERVICES = {
+    "larry": ("LARRY_URL", "LARRY_TOKEN", None),
+    "ai": ("LARRY_CHAT_URL", "LARRY_CHAT_KEY", "LARRY_CHAT_MODEL"),
+}
+_session_settings = {}
+
+
+def _protect(data, decrypt=False):
+    """Windows current-user DPAPI. Never fall back to writing plaintext."""
+    import ctypes as ct
+    from ctypes import wintypes as wt
+
+    class Blob(ct.Structure):
+        _fields_ = [("length", wt.DWORD), ("data", ct.c_void_p)]
+
+    crypt = ct.WinDLL("crypt32", use_last_error=True)
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    func = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    func.argtypes = [ct.POINTER(Blob), ct.c_void_p, ct.c_void_p, ct.c_void_p, ct.c_void_p,
+                     wt.DWORD, ct.POINTER(Blob)]
+    func.restype = wt.BOOL
+    kernel.LocalFree.argtypes = [ct.c_void_p]
+    kernel.LocalFree.restype = ct.c_void_p
+    buf = ct.create_string_buffer(data)
+    src, dest = Blob(len(data), ct.addressof(buf)), Blob()
+    if not func(ct.byref(src), None, None, None, None, 1, ct.byref(dest)):
+        raise ct.WinError(ct.get_last_error())
+    try:
+        return ct.string_at(dest.data, dest.length)
+    finally:
+        ct.memset(dest.data, 0, dest.length)
+        kernel.LocalFree(dest.data)
+
+
+def _settings_path(service):
+    from pathlib import Path
+    if service not in _SERVICES:
+        raise ValueError("Unknown connection.")
+    if os.name != "nt":
+        return None
+    return Path(os.environ["LOCALAPPDATA"]) / "LarryComicStudio" / (service + ".dat")
+
+
+def _store(service, config):
+    import tempfile
+    path = _settings_path(service)
+    if path is None:
+        if config is None:
+            _session_settings.pop(service, None)
+        else:
+            _session_settings[service] = config.copy()
+        return
+    if config is None:
+        path.unlink(missing_ok=True)
+        return
+    blob = _protect(json.dumps(config).encode())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        name = f.name
+        try:
+            f.write(blob)
+            f.close()
+            os.replace(name, path)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+
+
+def _url(value):
+    url = value.strip().rstrip("/")
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        valid = (parts.hostname and parts.username is None and parts.password is None
+                 and not any(c in url for c in "\\?#") and not re.search(r"[\s\x00-\x1f\x7f]", url)
+                 and (parts.scheme == "https" or (parts.scheme == "http" and local(parts.hostname))))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError("Use HTTPS or local HTTP without credentials, query parameters or fragments.")
     return url
+
+
+def _current(service):
+    path = _settings_path(service)
+    url_key, secret_key, model_key = _SERVICES[service]
+    env_url = os.getenv(url_key, "").strip().rstrip("/")
+    env_secret = os.getenv(secret_key, "")
+    if path is None:
+        stored = _session_settings.get(service)
+    elif path.exists():
+        stored = json.loads(_protect(path.read_bytes(), True))
+    else:
+        stored = None
+    if stored is not None:
+        cfg = dict(stored)
+        cfg["source"] = "saved" if path else "session"
+        if cfg.get("use_env") and cfg["url"] == env_url:
+            cfg["secret"] = env_secret
+        return cfg
+    return {"url": env_url, "secret": env_secret, "use_env": bool(env_secret),
+            "model": os.getenv(model_key, "") if model_key else "",
+            "source": "environment" if env_url else "unset"}
+
+
+def _public(cfg):
+    return {"url": _url(cfg["url"]) if cfg["url"] else "", "model": cfg["model"],
+            "source": cfg["source"], "hasSecret": bool(cfg.get("secret")),
+            "persistent": os.name == "nt"}
+
+
+def _candidate(service, current, data):
+    url = _url(data["url"])
+    secret = data.get("secret", "").strip()
+    model = data.get("model", "").strip() if service == "ai" else ""
+    if service == "ai" and not model:
+        raise ValueError("Enter a chat model name.")
+    if not secret and not data.get("clear") and current.get("secret"):
+        if url != current["url"]:
+            raise ValueError("Address changed. Enter a new credential or explicitly select no key.")
+        secret = current["secret"]
+        use_env = current.get("use_env", False)
+    else:
+        use_env = False
+    if service == "larry" and not secret:
+        raise ValueError("Enter a read-only Larry plugin token.")
+    if secret and not re.fullmatch(r"[\x21-\x7e]+", secret):
+        raise ValueError("Enter the credential without spaces or a Bearer prefix.")
+    return {"url": url, "secret": secret, "model": model, "use_env": use_env}
+
+
+async def settings(session, data):
+    service = data["service"]
+    op = data["operation"]
+    if op == "reset":
+        _store(service, None)
+    current = _current(service)
+    if op in ("read", "reset"):
+        return _public(current)
+    if op not in ("save", "test"):
+        raise ValueError("Unknown settings operation.")
+    config = _candidate(service, current, data)
+    if op == "save":
+        if config["use_env"]:
+            config["secret"] = ""
+        _store(service, config)
+        return _public(_current(service))
+    if service == "larry":
+        books = await library(session, {"action": "books"}, config)
+        return {"message": f"Connected. Accessible books: {len(books)}."}
+    result = await call(session, config["url"], config["secret"], {
+        "model": config["model"],
+        "messages": [{"role": "user", "content": "Reply only with OK."}],
+    })
+    if not result["choices"][0]["message"]["content"].strip():
+        raise ValueError("The model returned no text.")
+    return {"message": "Connected. The model returned text."}
 
 
 def identifier(value):
@@ -42,11 +192,12 @@ async def call(session, url, token, payload=None):
         return await response.json(content_type=None)
 
 
-async def library(session, data):
-    base = endpoint("LARRY_URL").removesuffix("/api/v1").removesuffix("/api") + "/api/v1/books"
-    token = os.getenv("LARRY_TOKEN")
+async def library(session, data, config=None):
+    config = config or _current("larry")
+    base = _url(config["url"]).removesuffix("/api/v1").removesuffix("/api") + "/api/v1/books"
+    token = config["secret"]
     if not token:
-        raise ValueError("Set LARRY_TOKEN to a read-only plugin token and restart ComfyUI.")
+        raise ValueError("Open Connections and enter a read-only Larry plugin token.")
 
     async def get(path=""):
         return await call(session, base + path, token)
@@ -85,10 +236,11 @@ async def library(session, data):
 
 
 async def direct(session, data):
-    url = endpoint("LARRY_CHAT_URL")
-    model = os.getenv("LARRY_CHAT_MODEL")
+    config = _current("ai")
+    url = _url(config["url"])
+    model = config["model"]
     if not model:
-        raise ValueError("Set LARRY_CHAT_MODEL and restart ComfyUI.")
+        raise ValueError("Choose a model in Connections.")
     spec = data["spec"]
     count = int(spec["count"])
     if not 1 <= count <= 6:
@@ -108,7 +260,7 @@ async def direct(session, data):
         if not re.fullmatch(r"data:image/jpeg;base64,[A-Za-z0-9+/=]{1,750000}", image):
             raise ValueError("Invalid reference image.")
         content.append({"type": "image_url", "image_url": {"url": image}})
-    result = await call(session, url, os.getenv("LARRY_CHAT_KEY"), {
+    result = await call(session, url, config["secret"], {
         "model": model, "messages": [{"role": "system", "content": instruction},
                                      {"role": "user", "content": content if image else content[0]["text"]}],
     })
@@ -128,9 +280,14 @@ async def storyboard(request):
         data = await request.json()
         ai = data["action"] == "direct"
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120 if ai else 20)) as session:
-            result = await (direct(session, data) if ai else library(session, data))
+            if data["action"] == "settings":
+                result = await settings(session, data)
+            else:
+                result = await (direct(session, data) if ai else library(session, data))
         return web.json_response(result, headers={"Cache-Control": "no-store"})
     except (aiohttp.ClientError, TimeoutError, KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
         return web.json_response({"error": "Check connection, API version and response format."}, status=502)
+    except OSError:
+        return web.json_response({"error": "Could not access protected local settings. Check the Windows account and folder permissions."}, status=500)
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)

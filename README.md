@@ -33,7 +33,14 @@ Pictures selected here are stored in ComfyUI’s `input/larry_cast` directory. T
 
 ### Optional configuration
 
-Set these environment variables for the process launching ComfyUI, then restart it. Use a trusted local installation. The adapter only accepts same-origin loopback requests. Do not expose it via a reverse proxy. Anyone with access to the local editor can use the configured credentials.
+Open **Connections** in the top bar at http://127.0.0.1:8188/comic. You can configure either service independently. Both are optional.
+
+1. For Larry, enter the base URL and a read-only plugin token scoped to the desired books. Test checks the number of accessible books.
+2. For the AI writing model, enter the full chat completions URL, model name and optional bearer key. Test sends a short text prompt that may incur a charge. Use a vision model for optional image input.
+3. Select **Save** on each configured service. Test alone does not save changes. A blank credential keeps the existing value at the same address. To use a different address, re-enter the credential or select the keyless option for AI.
+4. **Reset** clears the selected local override and returns to environment defaults. It does not revoke tokens at the provider.
+
+On Windows the adapter stores separate current-user DPAPI-protected files in `%LOCALAPPDATA%\\LarryComicStudio` outside the comic project. Other platforms keep overrides for the current process only. Saved settings take effect immediately. Environment variables still work as optional defaults and require restarting ComfyUI after changes. Use a trusted local installation. The adapter only accepts same-origin loopback requests. Do not expose it via a reverse proxy. Anyone with access to the local editor can use the configured credentials.
 
 | Variable | Value |
 | --- | --- |
@@ -45,7 +52,7 @@ Set these environment variables for the process launching ComfyUI, then restart 
 
 The Larry adapter only issues GET requests. The AI button sends scene text, notes, draft, instructions and optional resized reference to the configured model, which may charge for use. Dictation depends on browser support and may use an online service. Manual layout needs neither integration. No automatic character training or image identity guarantee. If panel preparation fails, unused blank locations may remain in the bank.
 
-Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs tests/chapter.test.cjs tests/book.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
+Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs tests/chapter.test.cjs tests/book.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks. Run `python tests/test_connections.py` with ComfyUI’s Python to exercise temporary storage and local HTTP test services.
 
 ---
 
