@@ -10,6 +10,12 @@ Install this fork **in place of** the upstream custom node using the installatio
 4. In Page mode, reopen **Story to page** and choose **Render empty shots on page**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
+### Book dashboard and downloads
+
+Open a project and choose **Book dashboard**. The whole book starts selected. Choose a chapter to select its pages, use checkboxes to refine the selection, or click a thumbnail to edit that page. The meter counts frames with artwork, including storyboard drafts. **Render empty shots** fills only selected storyboard shots that have a location and no layers. Stop after the current shot and repeat to resume.
+
+**Export PDF** and **Export CBZ** use the selected pages in project order. They include the page margins, bleed, crops, text, borders and any enabled credit. PDF uses high-quality JPEG page images at each page’s physical size with raster lettering. CBZ contains numbered lossless PNG pages. Exports run locally in the browser. Missing artwork blocks export. Choose **Finished only** to exclude incomplete pages, or open them to fix missing files. Outdated black-and-white versions are refreshed during export. For large books, export individual chapters to reduce memory use. The CBZ writer supports classic ZIP sizes below 4 GiB.
+
 ### Adapt a chapter
 
 1. Choose the maximum panels per page (1–6) and approximate words per shot (25, 50 or 90). Select a book and **Plan Larry chapter**, or paste a chapter, separating scenes with a line containing `***`, and click **Plan pasted chapter**.
@@ -39,7 +45,7 @@ Set these environment variables for the process launching ComfyUI, then restart 
 
 The Larry adapter only issues GET requests. The AI button sends scene text, notes, draft, instructions and optional resized reference to the configured model, which may charge for use. Dictation depends on browser support and may use an online service. Manual layout needs neither integration. No automatic character training or image identity guarantee. If panel preparation fails, unused blank locations may remain in the bank.
 
-Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs tests/chapter.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
+Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs tests/chapter.test.cjs tests/book.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
 
 ---
 

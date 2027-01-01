@@ -118,10 +118,10 @@
     g.fillStyle = "#222"; g.fillText(CREDIT, x, y);
     g.restore();
   }
-  function drawPage(g, p, k, ox, oy, screen) {
+  function drawPage(g, p, k, ox, oy, screen, images) {
     const [W, H] = dims(p), T = trim(p);
     g.fillStyle = "#fff"; g.fillRect(ox, oy, W * k, H * k);
-    for (const [i, f] of p.frames.entries()) drawFrame(g, p, f, k, ox, oy, screen, i + 1);
+    for (const [i, f] of p.frames.entries()) drawFrame(g, p, f, k, ox, oy, screen, i + 1, images);
     for (const b of p.bubbles) drawBubble(g, p, b, k, ox, oy);
     if (p.credit !== false) drawCredit(g, p, k, ox, oy);
     if (screen) {
@@ -131,9 +131,9 @@
       g.restore();
     }
   }
-  function drawFrame(g, p, f, k, ox, oy, screen, n) {
+  function drawFrame(g, p, f, k, ox, oy, screen, n, images) {
     const x = ox + f.x * k, y = oy + f.y * k, w = f.w * k, h = f.h * k;
-    const url = f.panelId && panelImageUrl(f.panelId, p), im = url && getImg(url, CS.draw);
+    const url = f.panelId && panelImageUrl(f.panelId, p), im = url && (images ? images.get(url) : getImg(url, CS.draw));
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
     if (im) {
       const s = Math.max(w / im.width, h / im.height) * (f.zoom || 1), iw = im.width * s, ih = im.height * s;
@@ -531,6 +531,39 @@
     sheet.contentWindow.print();
   }
 
-  window.CSPages = { storyPage, printStory, draw, drawThumb, size, mousedown, mousemove, mouseup, deleteSel, renderLayers, renderProps, setMode, renderPageBar, ensurePage, renderList, addPage, renamePage, dupPage, deletePage };
+  function pageStatus(p) {
+    let ready=0, stale=0;
+    const pending=new Set();
+    for (const f of p.frames) {
+      if (f.panelId && colorImageUrl(f.panelId)) {
+        ready++;
+        if (p.bw?.on && !pageBw(p,f.panelId)) stale++;
+      } else {
+        const pn=S.project.panels.find(x=>x.id===f.panelId);
+        if (pn?.storyPrompt && pn.loc?.id && !pn.layers.length) pending.add(pn.id);
+      }
+    }
+    return {ready,stale,total:p.frames.length,pending:[...pending]};
+  }
+  async function bookCanvas(p, preview=false) {
+    const [W,H]=dims(p);
+    const k=preview?Math.min(320/W,400/H):1;
+    const images=new Map();
+    for (const f of p.frames) {
+      const url=f.panelId && panelImageUrl(f.panelId,p);
+      if (!url || images.has(url)) continue;
+      const im=new Image();
+      im.src=url;
+      try { await im.decode(); }
+      catch { throw Error(p.name+" · Cannot load artwork. Open the page to check its panel files."); }
+      images.set(url,im);
+    }
+    const c=document.createElement("canvas");
+    c.width=Math.round(W*k); c.height=Math.round(H*k);
+    drawPage(c.getContext("2d"),p,k,0,0,false,images);
+    return c;
+  }
+
+  window.CSPages = { pageStatus, bookCanvas, selectPage, updatePageBw, storyPage, printStory, draw, drawThumb, size, mousedown, mousemove, mouseup, deleteSel, renderLayers, renderProps, setMode, renderPageBar, ensurePage, renderList, addPage, renamePage, dupPage, deletePage };
   wire();
 })();
