@@ -41,6 +41,10 @@ async def check():
     library = adapter["library"]
     for op, body, expected in [
         ("books", {"books":[{"id":"b","title":"Book"}]}, [{"id":"b","title":"Book"}]),
+        ("chapters", {"acts":[{"chapters":[{"scenes":[]},{"chapter":3,"title":"Snow",
+          "scenes":[{"id":"z"},{"id":"a"}]}]}, {"chapters":[{"chapter":3,"scenes":[{"id":"b"}]}]}]},
+         [{"id":"1-2","title":"Act 1 · Chapter 3 · Snow","scenes":["z","a"]},
+          {"id":"2-1","title":"Act 2 · Chapter 3","scenes":["b"]}]),
         ("scenes", {"acts":[{"chapters":[{"chapter":3,"scenes":[{"id":"s","title":"Test"}]}]}]},
          [{"id":"s","title":"3 · Test"}]),
         ("scene", {"body":"Prose","sha256":"abc"}, {"body":"Prose","sha256":"abc"}),

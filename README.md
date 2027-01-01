@@ -10,6 +10,13 @@ Install this fork **in place of** the upstream custom node using the installatio
 4. In Page mode, reopen **Story to page** and choose **Render empty shots on page**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
+### Adapt a chapter
+
+1. Choose the maximum panels per page (1–6) and approximate words per shot (25, 50 or 90). Select a book and **Plan Larry chapter**, or paste a chapter, separating scenes with a line containing `***`, and click **Plan pasted chapter**.
+2. The local planner groups sentences in order, starts each scene on a fresh page and extracts the first double-quoted line per shot. It preserves the prose in draft shot fields. Edit these into concise visual prompts, check lettering and confirm cast suggestions. **Generate / revise with AI** sends the current page excerpt and draft, shared notes, direction and optional AI reference to your configured model. Review the resulting cast notes since they apply to all pages.
+3. Use Previous, Next or the page list to review the draft. **Append** adds the whole group to the current project. Draft edits are temporary until appended. Each imported page retains its Larry book ID, scene ID and source hash. Returning to the original text discards draft edits, and replanning it as pasted text drops Larry links.
+4. Select any appended page in Page mode, reopen **Story to page** and choose **Render chapter**. The queue follows the project's page order and skips shots with layers. Use **Stop after this shot** to pause and **Render chapter** again to resume. Rendering runs in the open browser tab. If a render fails, completed shots remain available. Print controls still operate on one page at a time.
+
 ### Local cast references
 
 In **Story to page**, expand **Local cast references · Qwen**. Type a name or load the codex and select **Use selected codex character**. An exact name match suggests a bank character. Verify the choice or supply a local portrait, then click **Add character**. Choose clear individual portraits with the hairstyle and clothing you want repeated.
@@ -32,7 +39,7 @@ Set these environment variables for the process launching ComfyUI, then restart 
 
 The Larry adapter only issues GET requests. The AI button sends scene text, notes, draft, instructions and optional resized reference to the configured model, which may charge for use. Dictation depends on browser support and may use an online service. Manual layout needs neither integration. No automatic character training or image identity guarantee. If panel preparation fails, unused blank locations may remain in the bank.
 
-Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
+Run `node --test tests/storyboard.test.cjs tests/render-story.test.cjs tests/chapter.test.cjs` and `python tests/test_larry.py` for layout and mocked adapter checks.
 
 ---
 

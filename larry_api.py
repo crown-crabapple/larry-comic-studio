@@ -55,6 +55,19 @@ async def library(session, data):
     if op == "books":
         return [{"id": b["id"], "title": b["title"]} for b in (await get())["books"]]
     book = "/" + identifier(data["book"])
+    if op == "chapters":
+        info = await get(book)
+        result = []
+        for i, act in enumerate(info["acts"], 1):
+            for j, chapter in enumerate(act["chapters"], 1):
+                ids = [s["id"] for s in chapter["scenes"]]
+                if not ids:
+                    continue
+                label = chapter.get("title") or chapter.get("label") or ""
+                title = f'Act {act.get("act", i)} · Chapter {chapter.get("chapter", j)}'
+                result.append({"id": f"{i}-{j}", "title": title + (f" · {label}" if label else ""),
+                               "scenes": ids})
+        return result
     if op == "scenes":
         info = await get(book)
         return [{"id": s["id"], "title": f'{c.get("chapter", "")} · {s["title"]}'}

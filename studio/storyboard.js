@@ -18,8 +18,10 @@
     #storyboard small,#storyboard output{color:#a3d9fe}
     #storyboard article{display:grid;grid-template-columns:25px 2fr 1fr 108px;gap:8px;margin-bottom:8px}
     #storyboard summary{cursor:pointer;color:#aadcfb}
+    #storyboard [hidden]{display:none!important}
     </style>
     <div class="line"><button id="renderShots" class="primary">Render empty shots on page</button>
+    <button id="renderChapter">Render chapter</button>
     <button id="stopShots" hidden>Stop after this shot</button><output id="renderStatus" role="status"></output></div>
     <fieldset>
     <div class="line"><strong class="grow" style="font-size:20px">Story to page</strong>
@@ -27,6 +29,7 @@
     <details><summary>Import from Larry / StoryForge</summary>
     <div class="line"><button id="connect">Load books</button><select class="grow" aria-label="Book" id="book"></select>
     <select class="grow" aria-label="Scene" id="scene"></select><button id="load">Use scene</button></div>
+    <div class="line"><select class="grow" id="chapter" aria-label="Chapter"></select><button id="loadChapter">Plan Larry chapter</button></div>
     <div class="line"><button id="entries">Load codex</button><select class="grow" id="entry" aria-label="Codex entry"></select><button id="attach">Add to notes</button></div>
     </details>
     <div class="line"><label class="grow" for="source">Scene or idea</label><button id="random">Surprise me</button><button id="voice">Dictate</button></div>
@@ -45,6 +48,12 @@
     <select id="tone" aria-label="Tone"></select><select id="palette" aria-label="Palette"></select><select id="language" aria-label="Language"></select></div>
     <small>Manual layout stays local. AI sends the scene, notes, reference and draft to your configured model. Dictation may use your browser’s online service.</small>
     <div class="line"><button id="manual">Split locally</button><input class="grow" id="revision" placeholder="Optional direction or revision"><button id="direct">Generate / revise with AI</button></div>
+    <div class="line"><input class="grow" id="chapterName" placeholder="Chapter title" aria-label="Chapter title">
+    <label>Words per shot <select id="pace"><option>25</option><option selected>50</option><option>90</option></select></label>
+    <button id="plan" title="Use *** on its own line to separate scenes">Plan pasted chapter</button></div>
+    <div id="pageNav" hidden><div class="line"><button id="previous">Previous</button>
+    <select class="grow" id="reviewPage" aria-label="Review page"></select><button id="next">Next</button>
+    <button id="exitPlan">Return to text</button></div></div>
     <div id="draft"></div>
     <div class="line"><output class="grow" role="status"></output><button id="add" class="primary">Append editable page</button></div>
     </fieldset>`;
@@ -105,7 +114,9 @@
       const remove = document.createElement("button");
       remove.textContent = ref.name + " ×";
       remove.title = "Remove from future shots only";
-      remove.onclick = () => { roster = roster.filter(r => r !== ref); refreshCast(); };
+      remove.onclick = () => { roster = roster.filter(r => r !== ref);
+        for (const p of chapter?.pages || []) for (const row of p.rows) if (row.refs) row.refs = row.refs.filter(r => r !== ref);
+        refreshCast(); };
       el("roster").append(remove);
     }
     for (const card of el("draft").children) {
@@ -154,29 +165,181 @@
     for (const id of ["person","localPic","bankPerson"]) el(id).value = "";
     report("Check who appears in each shot before appending.");
   });
+  // Each scene starts a new page. Balance the last two pages to avoid a lone leftover shot.
+  function planChapter(scenes, perPage, target) {
+    if (!Number.isInteger(perPage) || perPage < 1 || perPage > 6 || !(target > 0))
+      throw Error("Choose a layout and pacing.");
+    const plan = [];
+    for (const scene of scenes) {
+      const shots = [];
+      let words = [];
+      function flush() {
+        if (!words.length) return;
+        const shot = words.join(" "), quote = shot.match(/[“"]([^”"]+)[”"]/);
+        shots.push({shot, text:quote?.[1] || "", type:quote ? "speech" : "caption"});
+        words = [];
+      }
+      const sentences = new Intl.Segmenter(undefined,{granularity:"sentence"});
+      for (const {segment} of sentences.segment(scene.body)) {
+        const tokens = segment.trim().match(/\S+/gu) || [];
+        if (words.length && words.length + tokens.length > target && words.length >= target/2) flush();
+        for (const token of tokens) {
+          if (words.length >= target * 1.5) flush();
+          words.push(token);
+        }
+        if (words.length >= target) flush();
+      }
+      flush();
+      for (let i=0; i<shots.length;) {
+        const left = shots.length-i, n = Math.ceil(left/Math.ceil(left/perPage));
+        plan.push({source:scene.source, rows:shots.slice(i,i+n)});
+        i += n;
+      }
+    }
+    if (!plan.length) throw Error("No prose to adapt.");
+    return plan;
+  }
+
+  function chapterJobs(project, pageId) {
+    const current = project.pages.find(p => p.id === pageId);
+    if (!current?.storyChapter?.id) throw Error("Select a page from an appended chapter.");
+    return project.pages.filter(p => p.storyChapter?.id === current.storyChapter.id);
+  }
+
+  async function renderBatch(project, targets, render, progress, stopped) {
+    const remaining = new Set(project.panels.filter(p => p.storyPrompt && p.loc?.id && !p.layers.length).map(p => p.id));
+    let done = 0;
+    for (const [i,page] of targets.entries()) {
+      if (stopped()) break;
+      if (!page.frames.some(f => remaining.has(f.panelId))) continue;
+      const result = await render(page.id, msg => progress("Page "+(i+1)+"/"+targets.length+" · "+msg), stopped);
+      done += result.done;
+      for (const f of page.frames) remaining.delete(f.panelId);
+    }
+    return done;
+  }
+
+  async function preparePages(project, groups, style, rtl, batch, title, makePage, createLocation, progress) {
+    const newPages = [], panels = [];
+    const total = groups.reduce((n,g) => n + g.rows.length,0);
+    for (const [i,group] of groups.entries()) {
+      const rows = group.rows.map(r => {
+        const id = "p"+batch+"_"+panels.length.toString(36);
+        panels.push({id, name:"Shot "+(project.panels.length+panels.length+1), layers:[],
+          storyCast:r.refs, storyPrompt:[style,r.shot,"No text or lettering"].filter(Boolean).join("\n")});
+        return {...r,id};
+      });
+      const page = makePage(rows,rtl,title ? title+" · "+(i+1) : "Story "+(project.pages.length+1));
+      page.id = "pg"+batch+"_"+i;
+      page.storySource = group.source;
+      if (title) page.storyChapter = {id:batch,title,number:i+1};
+      newPages.push(page);
+      for (const [j,f] of page.frames.entries()) {
+        const index = panels.length-rows.length+j, p = panels[index], k = 1344/Math.max(f.w,f.h);
+        progress("Preparing panel "+(index+1)+" of "+total);
+        const loc = await createLocation({project:project.id,panel:p.id,name:p.name,
+          size:[f.w,f.h].map(x => Math.max(256,Math.round(x*k/8)*8))});
+        if (!loc?.id) throw Error("Could not create the location for "+p.name);
+        p.loc = {id:loc.id,view:loc.view,lighting:loc.lighting};
+      }
+    }
+    return {panels,newPages};
+  }
+  let chapters = [], chapter = null, current = 0;
+  function resetPlan() {
+    chapter = null;
+    el("pageNav").hidden = true;
+    el("source").readOnly = false;
+    el("add").textContent = "Append editable page";
+    for (const key of ["manual","count","pace","plan","voice"]) el(key).disabled = false;
+    el("draft").replaceChildren();
+  }
+  function capture() {
+    return read().map((r,i) => ({...r,refs:checked(el("draft").children[i].lastElementChild)}));
+  }
+  function review(i) {
+    if (el("draft").children.length) chapter.pages[current].rows = capture();
+    current = i;
+    const page = chapter.pages[i];
+    el("reviewPage").value = String(i);
+    el("previous").disabled = i === 0;
+    el("next").disabled = i === chapter.pages.length-1;
+    el("source").value = page.excerpt;
+    show(page.rows);
+    report(chapter.title+" · "+chapter.pages.length+" pages · "+chapter.total+" shots. AI revisions apply to this page only.");
+  }
+  function beginChapter(scenes,title) {
+    const plan = planChapter(scenes,+val("count"),+val("pace"));
+    for (const p of plan) p.excerpt = p.rows.map(r => r.shot).join("\n");
+    resetPlan();
+    chapter = {title,pages:plan,total:plan.reduce((n,p)=>n+p.rows.length,0)};
+    origin = null;
+    el("source").readOnly = true;
+    for (const key of ["manual","count","pace","plan","voice"]) el(key).disabled = true;
+    options("reviewPage",plan.map((p,i)=>({id:String(i),title:"Page "+(i+1)+" / "+plan.length+" · "+p.rows.length+" shots"})));
+    el("add").textContent = "Append "+plan.length+" pages";
+    el("pageNav").hidden = false;
+    review(0);
+  }
+  el("previous").onclick = () => review(current-1);
+  el("next").onclick = () => review(current+1);
+  el("reviewPage").onchange = () => review(+val("reviewPage"));
+  el("exitPlan").onclick = () => {
+    if (!confirm("Discard chapter edits and return to the original text?")) return;
+    el("source").value = chapter.original;
+    resetPlan(); report("Ready for a new layout.");
+  };
+  bind("plan", () => {
+    if (el("draft").children.length && !confirm("Replace this draft with a chapter plan?")) return;
+    const body = val("source");
+    beginChapter(body.split(/^\s*\*\*\*\s*$/m).map(body=>({body,source:origin})),val("chapterName") || "Chapter");
+    chapter.original = body;
+  });
+  bind("loadChapter", async () => {
+    const choice = chapters.find(c => c.id === val("chapter"));
+    if (!choice) throw Error("Choose a Larry chapter.");
+    if ((chapter || val("source") || el("draft").children.length) && !confirm("Replace the draft with the selected chapter?")) return;
+    const scenes = [];
+    for (const scene of choice.scenes) {
+      report("Reading scene "+(scenes.length+1)+" of "+choice.scenes.length);
+      const data = await request("scene",{scene});
+      scenes.push({body:data.body,source:{book:val("book"),scene,sha256:data.sha256}});
+    }
+    beginChapter(scenes,choice.title);
+    chapter.original = scenes.map(s=>s.body).join("\n\n***\n\n");
+  });
   let stopRequested = false;
   el("stopShots").onclick = () => {
     stopRequested = true;
     el("stopShots").disabled = true;
     el("stopShots").textContent = "Stopping after this shot…";
   };
-  el("renderShots").onclick = async () => {
+  el("renderChapter").onclick = () => renderSelected(true);
+  el("renderShots").onclick = () => renderSelected(false);
+  async function renderSelected(all) {
     if (fields.disabled) return;
     const progress = msg => el("renderStatus").textContent = msg;
     if (S.mode !== "page" || !S.pageId) return progress("Select a page in Page mode first.");
     fields.disabled = true;
     stopRequested = false;
-    el("renderShots").disabled = true;
+    el("renderShots").disabled = el("renderChapter").disabled = true;
     el("stopShots").hidden = false;
     el("stopShots").disabled = false;
     el("stopShots").textContent = "Stop after this shot";
     try {
+      if (all) {
+        const targets = chapterJobs(project,S.pageId);
+        if (!confirm("Render remaining empty shots across "+targets.length+" pages of "+targets[0].storyChapter.title+"?")) return;
+        CS.storePanel();
+        const done = await renderBatch(project,targets,CS.renderStoryPage,progress,()=>stopRequested);
+        return progress((stopRequested ? "Stopped. " : "")+"Rendered "+done+" shots. Existing layers preserved.");
+      }
       const result = await CS.renderStoryPage(S.pageId, progress, () => stopRequested);
       progress("Rendered " + result.done + " of " + result.total + " empty shots. Close to review.");
     } catch (e) { progress(e.message || "Render failed. Retry to resume."); }
     finally {
       fields.disabled = false;
-      el("renderShots").disabled = false;
+      el("renderShots").disabled = el("renderChapter").disabled = false;
       el("stopShots").hidden = true;
     }
   };
@@ -197,7 +360,7 @@
       el("person").value = el("localPic").value = "";
       el("bankPerson").replaceChildren(new Option("Bank character…",""),...S.bank.characters.filter(p => !p.error).map(p=>new Option(p.name,p.id)));
       for (const id of ["source","cast","reference","revision"]) el(id).value = "";
-      el("draft").replaceChildren(); refreshCast();
+      resetPlan(); refreshCast();
       report("Start with a scene or an idea.");
     }
     el("renderStatus").textContent = "";
@@ -211,9 +374,13 @@
   }
   const request = (action, extra={}) => post("/comic/api/larry", {action, book:val("book"), scene:val("scene"), entry:val("entry"), ...extra});
   async function scenes() {
-    options("scene", []); options("entry", []);
+    chapters = []; options("chapter", []); options("scene", []); options("entry", []);
     if (val("book")) options("scene", await request("scenes"));
-    report(val("scene") ? "Choose a scene." : "No scenes available.");
+    if (val("book")) {
+      chapters = await request("chapters");
+      options("chapter", chapters);
+    }
+    report(val("scene") ? "Choose a scene or plan a chapter." : "No scenes available.");
   }
   bind("connect", async () => { options("book", await request("books")); await scenes(); });
   bind("book", scenes, "change");
@@ -225,7 +392,7 @@
   });
   function source(body, link=null) {
     if ((val("source") || el("draft").children.length) && !confirm("Replace the scene and draft? Cast notes will stay.")) return report("Kept draft.");
-    el("source").value = body; origin = link; el("draft").replaceChildren();
+    resetPlan(); el("source").value = body; origin = link;
     report("Choose a panel count and draft your page.");
   }
   bind("load", async () => {
@@ -246,7 +413,7 @@
     recognition.onerror = e => report(e.error); recognition.start(); report("Listening…");
   });
   function show(rows) {
-    if (!Array.isArray(rows) || rows.length !== +val("count") || rows.some(r => typeof r?.shot !== "string" || typeof r.text !== "string"))
+    if (!Array.isArray(rows) || rows.length !== (chapter ? chapter.pages[current].rows.length : +val("count")) || rows.some(r => typeof r?.shot !== "string" || typeof r.text !== "string"))
       throw Error("Expected one shot and lettering field per panel. Previous draft kept.");
     el("draft").replaceChildren(...rows.map((r,i) => {
       const card = document.createElement("article");
@@ -254,7 +421,7 @@
       card.children[0].textContent = i+1;
       card.children[1].value = r.shot; card.children[2].value = r.text;
       card.children[3].append(...types.map(t => new Option(t,t,false,t===r.type)));
-      card.append(castPicker(r.shot));
+      card.append(castPicker(r.shot,r.refs));
       return card;
     }));
     report("Review shots and lettering. Appending leaves existing pages intact.");
@@ -281,34 +448,37 @@
   bind("direct", async () => {
     const spec = Object.fromEntries(["count","source","cast","revision","style","tone","palette","language"].map(k => [k,val(k)]));
     spec.draft = read();
+    if (chapter) spec.count = spec.draft.length;
     if (!spec.source && !spec.draft.length) throw Error("Enter an idea or scene first.");
     const result = await request("direct",{spec, image:await reference()});
     show(result.panels);
     if (typeof result.cast === "string" && result.cast.trim()) el("cast").value = result.cast;
   });
   bind("add", async () => {
-    const rows = read(), id = Date.now().toString(36);
-    if (!rows.length || rows.length !== +val("count") || rows.some(r => !r.shot)) throw Error("Draft and fill every shot first.");
     if (project !== S.project || S.loading) throw Error("Reopen the storyboard in your project.");
-    const refs = Array.from(el("draft").children, card => checked(card.lastElementChild));
-    if (refs.some(list => list.length > 2)) throw Error("Use at most two references in each shot.");
-    if (origin && refs.flat().some(r => r.book && r.book !== origin.book)) throw Error("Uncheck references linked to a different Larry book.");
-    const style = ["style","tone","palette"].map(val).join(", ");
-    const panels = rows.map((r,i) => ({id:"p"+id+i, name:"Shot "+(project.panels.length+i+1), layers:[],
-      storyCast:refs[i], storyPrompt:[style, val("cast"), r.shot, "No text or lettering"].filter(Boolean).join("\n")}));
-    const page = pages.storyPage(rows.map((r,i) => ({...r,id:panels[i].id})), ["Arabic","Urdu"].includes(val("language")), "Story "+(project.pages.length+1));
-    page.storySource = origin;
-    for (const [i,p] of panels.entries()) {
-      report("Preparing panel "+(i+1)+" of "+rows.length);
-      const f = page.frames[i], k = 1344/Math.max(f.w,f.h);
-      const loc = await post("/comic/api/empty_location",{project:project.id,panel:p.id,name:p.name,size:[f.w,f.h].map(x => Math.max(256,Math.round(x*k/8)*8))});
-      p.loc = {id:loc.id,view:loc.view,lighting:loc.lighting};
+    if (chapter) chapter.pages[current].rows = capture();
+    const groups = chapter ? chapter.pages : [{rows:capture(),source:origin}];
+    for (const [i,g] of groups.entries()) {
+      for (const row of g.rows) if (!row.refs) row.refs = matchNames(row.shot,roster);
+      let error;
+      if (!g.rows.length || (!chapter && g.rows.length !== +val("count")) || g.rows.some(r => !r.shot.trim())) error = "Draft and fill every shot first.";
+      else if (g.rows.some(r=>r.refs.length>2)) error = "Use at most two references in each shot.";
+      else if (g.source && g.rows.some(r=>r.refs.some(ref=>ref.book && ref.book!==g.source.book))) error = "Uncheck characters linked to a different book.";
+      if (error) {
+        if (chapter) review(i);
+        throw Error("Page "+(i+1)+" · "+error);
+      }
     }
+    if (chapter && !confirm("Append "+groups.length+" editable pages with "+chapter.total+" shots? Rendering starts separately.")) return report("Kept draft.");
+    const style = [["style","tone","palette"].map(val).join(", "),val("cast")].filter(Boolean).join("\n");
+    const batch = Date.now().toString(36)+crypto.getRandomValues(new Uint16Array(1))[0].toString(36);
+    const {panels,newPages} = await preparePages(project,groups,style,["Arabic","Urdu"].includes(val("language")),
+      batch,chapter?.title,pages.storyPage,data=>post("/comic/api/empty_location",data),report);
     await CS.reloadBank();
     if (project !== S.project || S.loading) throw Error("Project changed. Nothing appended.");
-    project.panels.push(...panels); project.pages.push(page); S.pageId = page.id;
+    project.panels.push(...panels); project.pages.push(...newPages); S.pageId = newPages[0].id;
     CS.save(); dialog.close(); pages.setMode("page");
-    CS.status("Page added. Reopen Story to page to render empty shots.");
+    CS.status("Added "+newPages.length+" page(s). Reopen Story to page to render empty shots.");
   });
   for (const key of ["print","booklet"]) bind(key,async () => {await pages.printStory(key==="booklet"); report("Choose Save as PDF in the print dialog.");});
 })();
