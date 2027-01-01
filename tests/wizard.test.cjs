@@ -1,0 +1,113 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const source = require("node:fs").readFileSync(require.resolve("../studio/storyboard.js"), "utf8");
+
+// Exercise the editor's actual event handlers without a browser or live provider.
+function open() {
+  const e = {}, steps = [], stages = [];
+  class Element {
+    children = [];
+    dataset = {};
+    style = {};
+    disabled = false;
+    set value(v) { this.v = String(v); }
+    get value() { return this.v ?? ""; }
+    set innerHTML(html) {
+      if (html.startsWith("<b>")) this.children = Array.from({length:4},()=>new Element());
+      for (const [,id] of html.matchAll(/ id="([^"]+)"/g)) e[id]=new Element();
+      for (const [,k,i] of html.matchAll(/data-(step|stage)="(\d)"/g)) {
+        const item = new Element();
+        item.dataset[k]=i;
+        (k==="step"?steps:stages).push(item);
+      }
+    }
+    replaceChildren(...xs) { this.children=xs; this.value=xs[0]?.value??""; }
+    append(...xs) { this.children.push(...xs); }
+    get lastElementChild() { return this.children.at(-1); }
+    addEventListener(event,fn) { this["on"+event]=fn; }
+    click() { if(!this.disabled)return this.onclick?.(); }
+    querySelector(q) { return e[q.replace(/^#/,"")]; }
+    querySelectorAll(q) { return q==="[data-step]"?steps:q==="[data-stage]"?stages:[]; }
+    setAttribute(k,v) { this[k]=v; }
+    removeAttribute(k) { delete this[k]; }
+    showModal() {}
+  }
+  for(const id of ["openStory","fieldset","fieldset output"])e[id]=new Element();
+  const project={name:"Test",panels:[],pages:[]};
+  const S={project,mode:"page",bank:{characters:[]}};
+  const CS={S,save(){},async reloadBank(){}};
+  const CSPages={
+    storyPage(rows,rtl,name){return {name,frames:rows.map((r,i)=>({x:i*100,y:0,w:100,h:100,panelId:r.id}))};},
+    pageStatus(p){return {total:p.frames.length,ready:0,pending:p.frames};},
+    selectPage(id){e.selected=id;}
+  };
+  const document={body:new Element(),createElement:()=>new Element(),getElementById:id=>e[id]};
+  const fetch=async (url,{body})=>{
+    const {action,scene}=JSON.parse(body);
+    const data={books:[{id:"book"}],scenes:[{id:"a"},{id:"b"}],
+      chapters:[{id:"ch",title:"Home",scenes:["a","b"]}],
+      scene:{body:"Scene "+scene+".",sha256:"hash-"+scene}}[action]??{id:"location"};
+    return {ok:true,json:async()=>data};
+  };
+  vm.runInNewContext(source,{window:{CS,CSPages},document,fetch,crypto:require("node:crypto").webcrypto,
+    confirm:()=>e.accept,Option:class {constructor(label,value){this.value=value;}}});
+  e.pace.value=50;
+  e.openStory.click();
+  e.stage=()=>stages.findIndex(s=>!s.hidden);
+  e.enter=text=>{e.source.value=text;e.source.oninput();};
+  return {e,project,steps};
+}
+
+test("resume edits, confirm a rebuild, append once and select the new page",async()=>{
+  const {e,project,steps}=open();
+  assert.equal(e.toStyle.disabled,true);
+  e.enter("One. Two.");
+  e.toStyle.click();
+  assert.match(e.estimate.textContent,/2 shots/);
+  await e.build.click();
+  assert.equal(e.stage(),2,e["fieldset output"].textContent);
+  assert.equal(e.layoutPreview.children.length,2);
+  const shot=e.draft.children[0].children[1];
+  shot.value="Edited";
+  e.back.click();
+  e.style.value="Ink";
+  await e.build.click();
+  assert.equal(e.draft.children[0].children[1].value,"Edited");
+  e.back.click();
+  e.count.value=1;
+  e.count.oninput();
+  assert.equal(steps[2].disabled,true);
+  await e.build.click();
+  assert.equal(e.stage(),1);
+  assert.equal(e.draft.children[0].children[1].value,"Edited");
+  e.accept=true;
+  await e.build.click();
+  await e.add.click();
+  assert.equal(e.stage(),3,e["fieldset output"].textContent);
+  assert.equal(e.selected,project.pages[0].id);
+  assert.equal(project.panels.length,1);
+  await e.add.click();
+  assert.equal(project.pages.length,1);
+});
+
+test("Larry chapter keeps scene links and shot edits across page navigation",async()=>{
+  const {e,project}=open();
+  await e.connect.click();
+  await e.loadChapter.click();
+  assert.equal(e.stage(),1,e["fieldset output"].textContent);
+  await e.build.click();
+  assert.equal(e.stage(),2,e["fieldset output"].textContent);
+  e.draft.children[0].children[1].value="Long shot";
+  e.next.click();
+  assert.match(e.excerpt.textContent,/Scene b/);
+  e.previous.click();
+  assert.equal(e.draft.children[0].children[1].value,"Long shot");
+  await e.add.click();
+  assert.equal(project.pages.length,0);
+  e.accept=true;
+  await e.add.click();
+  assert.deepEqual(project.pages.map(p=>p.storySource.sha256),["hash-a","hash-b"]);
+  assert.match(project.panels[0].storyPrompt,/Long shot/);
+  assert.equal(e.artProgress.max,2);
+});

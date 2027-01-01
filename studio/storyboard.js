@@ -6,57 +6,139 @@
   dialog.id = "storyboard";
   dialog.innerHTML = `
     <style>
-    #storyboard{color-scheme:dark;background:#1c2027;color:#eef2fa;border:1px solid #495362;border-radius:14px;width:min(860px,92vw);max-height:88vh;padding:22px;overflow:auto;font:14px/1.5 system-ui}
-    #storyboard::backdrop{background:#080c14bb}
-    #storyboard :is(input,textarea,select,button){font:inherit;color:inherit;background:#292f39;border:1px solid #495362;border-radius:6px;padding:6px 10px;max-width:100%;box-sizing:border-box}
-    #storyboard textarea{width:100%;resize:vertical;display:block}
-    #storyboard button{cursor:pointer} #storyboard button:hover{border-color:#73c7ff}
-    #storyboard button.primary{background:#176996;color:white}
-    #storyboard fieldset{border:0;min-width:0;padding:0;margin:0}
-    #storyboard .line{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
-    #storyboard .line>*{min-width:0} #storyboard .grow{flex:1}
-    #storyboard small,#storyboard output{color:#a3d9fe}
-    #storyboard article{display:grid;grid-template-columns:25px 2fr 1fr 108px;gap:8px;margin-bottom:8px}
-    #storyboard summary{cursor:pointer;color:#aadcfb}
-    #storyboard [hidden]{display:none!important}
+#storyboard{color-scheme:dark;background:#151a21;color:#e6edf6;border:1px solid #445165;border-radius:15px;padding:0;width:min(990px,94vw);height:min(850px,92vh);max-height:94vh;overflow:hidden;font:14px/1.45 system-ui;box-shadow:0 18px 80px #0007}
+#storyboard[open],#storyboard fieldset{display:flex;flex-direction:column}
+#storyboard::backdrop{background:#060910c9}
+#storyboard *{box-sizing:border-box}
+#storyboard [hidden]{display:none!important}
+#storyboard :is(input,textarea,select,button){font:inherit;color:inherit;background:#253041;border:1px solid #415065;border-radius:7px;padding:7px 11px;max-width:100%;min-width:0}
+#storyboard :is(button,summary,select){cursor:pointer}
+#storyboard button:hover,#storyboard :focus-visible{border-color:#85cfff}
+#storyboard button:disabled{opacity:.48;cursor:default}
+#storyboard button.primary{background:#126698;border-color:#3190c8;color:white;font-weight:600}
+#storyboard :is(.wizardHead,.wizardFoot,nav,.line,#renderStrip){display:flex;align-items:center;gap:10px}
+#storyboard :is(.wizardHead,.wizardFoot,#renderStrip){padding:14px 22px;background:#1d2531;justify-content:space-between}
+#storyboard .wizardFoot,#storyboard #renderStrip{border-top:1px solid #354255}
+#storyboard :is(small,output,summary){font-size:13px;color:#a7cee8}
+#storyboard output,#storyboard .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+#storyboard h2{font-size:21px;margin:0}
+#storyboard h3{font-size:18px;margin:0 0 14px}
+#storyboard nav{padding:0 20px;border-bottom:1px solid #354255;background:#1d2531}
+#storyboard nav button{flex:1;display:flex;gap:9px;align-items:center;padding:10px 5px 13px;background:none;border:none;border-bottom:3px solid transparent;border-radius:0;color:#b4c2d7}
+#storyboard nav b,#storyboard article>b{background:#344358;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:13px}
+#storyboard nav [aria-current=step]{border-color:#67c4ff;color:white}
+#storyboard nav [aria-current=step] b{background:#146894}
+#storyboard fieldset{margin:0;border:0;padding:0;flex:1;min-height:0;min-width:0}
+#storyboard .wizardBody{flex:1;overflow:auto;padding:20px 24px;min-height:0}
+#storyboard section{display:block}
+#storyboard .box,#storyboard article{background:#1d2531;padding:14px;border:1px solid #344255;border-radius:10px;margin-bottom:14px}
+#storyboard .line{margin:10px 0;flex-wrap:wrap}
+#storyboard .line>*{min-width:0}
+#storyboard .box .line{align-items:flex-end}
+#storyboard label{display:block;color:#c8d4e3}
+#storyboard label>select,#storyboard textarea,#storyboard progress,#storyboard #chapterName{display:block;width:100%;margin-top:5px}
+#storyboard textarea{resize:vertical;line-height:1.5;background:#10161e}
+#storyboard progress{accent-color:#5cdabd}
+#storyboard .reviewGrid{display:grid;grid-template-columns:22% minmax(0,1fr);gap:20px;align-items:start}
+#storyboard aside{position:sticky;top:0;overflow-wrap:anywhere;background:none;width:auto;height:auto;max-height:56vh;overflow:auto}
+#storyboard #layoutPreview{display:grid;gap:4px;padding:9px;background:#eef1f6;aspect-ratio:182/257;margin-bottom:10px}
+#storyboard #layoutPreview div{display:grid;place-items:center;background:#253041;color:#bde3ff;font-weight:bold;cursor:pointer;border:2px solid #10161e}
+#storyboard #layoutPreview .active{background:#126698;color:white}
+#storyboard #excerpt{white-space:pre-wrap}
+#storyboard article{display:grid;grid-template-columns:26px minmax(0,1.6fr) minmax(0,1fr) 110px;gap:8px;align-items:start}
+#storyboard article .line:empty{display:none}
+#storyboard article .line{margin:0}
+#storyboard article textarea{margin:0}
+#storyboard article:focus-within{border-color:#67c4ff}
+@media(max-width:760px){#storyboard nav b,#storyboard aside{display:none}#storyboard .reviewGrid{display:block}#storyboard article{grid-template-columns:26px minmax(0,1fr)}#storyboard article>*:nth-child(n+3){grid-column:2}#storyboard .wizardFoot{flex-wrap:wrap}#storyboard .wizardBody{padding:12px}#storyboard .line .grow{flex-basis:100%}}
+#storyboard #layoutPreview{position:relative}
     </style>
-    <div class="line"><button id="renderShots" class="primary">Render empty shots on page</button>
-    <button id="renderChapter">Render chapter</button>
-    <button id="stopShots" hidden>Stop after this shot</button><output id="renderStatus" role="status"></output></div>
+    <div class="wizardHead">
+      <div><small id="projectLabel"></small><h2>Story to page</h2></div>
+      <button id="close">Close</button>
+    </div>
+    <nav aria-label="Comic creation steps">
+      <button data-step="0"><b>1</b>Source</button>
+      <button data-step="1"><b>2</b>Cast &amp; style</button>
+      <button data-step="2"><b>3</b>Storyboard</button>
+      <button data-step="3"><b>4</b>Render</button>
+    </nav>
     <fieldset>
-    <div class="line"><strong class="grow" style="font-size:20px">Story to page</strong>
-      <button id="print">Print / PDF</button><button id="booklet">Two panels per sheet</button><button id="close">Close</button></div>
-    <details><summary>Import from Larry / StoryForge</summary>
-    <div class="line"><button id="connect">Load books</button><select class="grow" aria-label="Book" id="book"></select>
-    <select class="grow" aria-label="Scene" id="scene"></select><button id="load">Use scene</button></div>
-    <div class="line"><select class="grow" id="chapter" aria-label="Chapter"></select><button id="loadChapter">Plan Larry chapter</button></div>
-    <div class="line"><button id="entries">Load codex</button><select class="grow" id="entry" aria-label="Codex entry"></select><button id="attach">Add to notes</button></div>
-    </details>
-    <div class="line"><label class="grow" for="source">Scene or idea</label><button id="random">Surprise me</button><button id="voice">Dictate</button></div>
-    <textarea id="source" rows="5" placeholder="Write a premise or paste a scene. For manual layout use one paragraph per beat."></textarea>
-    <div class="line"><label class="grow" for="cast">Cast and location notes</label><label>AI reference <input type="file" id="reference" accept="image/jpeg,image/png,image/webp"></label></div>
-    <details><summary>Local cast references · Qwen</summary>
-    <div class="line"><input class="grow" id="person" placeholder="Character name" aria-label="Character name">
-    <button id="linkPerson">Use selected codex character</button></div>
-    <div class="line"><select id="bankPerson" aria-label="Bank character"></select> or
-    <input id="localPic" class="grow" aria-label="Local character reference" type="file" accept="image/png,image/jpeg,image/webp">
-    <button id="addPerson">Add character</button></div>
-    <small>A picture overrides the bank selection. Local pictures stay in ComfyUI input. Check up to two names per shot for slower, reference-guided rendering. Unchecked shots use the standard model.</small>
-    </details><div class="line" id="roster"></div>
-    <textarea id="cast" rows="2" placeholder="Recurring features, clothes, setting"></textarea>
-    <div class="line"><label>Panels <select id="count"></select></label><select id="style" aria-label="Art style"></select>
-    <select id="tone" aria-label="Tone"></select><select id="palette" aria-label="Palette"></select><select id="language" aria-label="Language"></select></div>
-    <small>Manual layout stays local. AI sends the scene, notes, reference and draft to your configured model. Dictation may use your browser’s online service.</small>
-    <div class="line"><button id="manual">Split locally</button><input class="grow" id="revision" placeholder="Optional direction or revision"><button id="direct">Generate / revise with AI</button></div>
-    <div class="line"><input class="grow" id="chapterName" placeholder="Chapter title" aria-label="Chapter title">
-    <label>Words per shot <select id="pace"><option>25</option><option selected>50</option><option>90</option></select></label>
-    <button id="plan" title="Use *** on its own line to separate scenes">Plan pasted chapter</button></div>
-    <div id="pageNav" hidden><div class="line"><button id="previous">Previous</button>
-    <select class="grow" id="reviewPage" aria-label="Review page"></select><button id="next">Next</button>
-    <button id="exitPlan">Return to text</button></div></div>
-    <div id="draft"></div>
-    <div class="line"><output class="grow" role="status"></output><button id="add" class="primary">Append editable page</button></div>
-    </fieldset>`;
+    <div class="wizardBody" id="wizardBody">
+    <section data-stage="0">
+      <h3>Choose your story</h3>
+      <div class="box">
+        <div class="line"><strong class="grow">Larry / StoryForge</strong><button id="configure">Connections</button><button id="connect" class="primary">Load books</button></div>
+        <label>Book<select id="book"><option value="">Load your library to choose a book</option></select></label>
+        <div class="line"><label class="grow">Whole chapter<select id="chapter"></select></label><button id="loadChapter">Use chapter</button></div>
+        <div class="line"><label class="grow">Single scene<select id="scene"></select></label><button id="load">Use scene</button></div>
+      </div>
+      <div class="line"><label class="grow" for="source">Or paste a chapter, scene or idea</label><button id="random">Surprise me</button><button id="voice">Dictate</button></div>
+      <textarea id="source" rows="7" placeholder="Paste prose here. Separate scenes with *** on its own line."></textarea>
+      <div class="line"><small class="grow" id="sourceInfo"></small><button id="clearStory">New story</button></div>
+      <small>Dictation may use your browser’s online service. Imported text stays local until you choose an AI action.</small>
+    </section>
+    <section data-stage="1">
+      <h3>Plan the artwork</h3>
+      <div class="box">
+        <div class="line"><label class="grow">Format<select id="format"><option value="single">One page</option><option value="chapter">Chapter</option></select></label>
+        <label class="grow">Panels per page<select id="count"></select></label>
+        <label class="grow" id="paceLabel">Words per shot<select id="pace"><option>25</option><option selected>50</option><option>90</option></select></label></div>
+        <input id="chapterName" placeholder="Chapter title" aria-label="Chapter title">
+        <div class="line"><label class="grow">Style<select id="style"></select></label><label class="grow">Tone<select id="tone"></select></label>
+        <label class="grow">Palette<select id="palette"></select></label><label class="grow">Language<select id="language"></select></label></div>
+        <div class="line"><strong id="estimate"></strong><small class="grow">Local planning keeps the original language. AI can translate lettering.</small></div>
+      </div>
+      <h3>Who appears?</h3>
+      <div class="line"><button id="entries">Load codex</button><select class="grow" id="entry" aria-label="Codex entry"></select><button id="attach">Add to notes</button></div>
+      <textarea id="cast" aria-label="Visual notes" rows="3" placeholder="Shared details for this adaptation, such as clothing, setting and recurring props"></textarea>
+      <details class="box"><summary>Local character references · Qwen</summary>
+        <div class="line"><input class="grow" id="person" placeholder="Character name" aria-label="Character name">
+        <button id="linkPerson">Use selected codex character</button></div>
+        <div class="line"><select class="grow" id="bankPerson" aria-label="Bank character"></select> or
+        <input class="grow" id="localPic" aria-label="Local character reference" type="file" accept="image/png,image/jpeg,image/webp">
+        <button id="addPerson">Add character</button></div>
+        <small>A picture overrides the bank selection. Choose up to two references per shot during review. Reference images stay in ComfyUI and take longer to render.</small>
+      </details>
+      <div class="line" id="roster"></div>
+      <details class="box"><summary>Optional AI writing model</summary>
+        <p>AI sends the current excerpt, notes, draft, instructions and optional AI image to your configured provider. Charges may apply.</p>
+        <label>AI reference<input type="file" id="reference" accept="image/jpeg,image/png,image/webp"></label>
+        <button id="generateIdea">Write a single page with AI</button>
+      </details>
+    </section>
+    <section data-stage="2">
+      <div id="pageNav" hidden><div class="line"><button id="previous">Previous</button>
+      <select class="grow" id="reviewPage" aria-label="Review page"></select><button id="next">Next</button></div></div>
+      <div class="reviewGrid">
+        <aside><div id="layoutPreview" aria-label="Page layout preview"></div><strong id="pageInfo"></strong>
+        <p id="castSummary"></p><details><summary>Source excerpt</summary><p id="excerpt"></p></details></aside>
+        <div class="editor"><div class="line"><strong class="grow">Shots &amp; lettering</strong><button id="match">Suggest cast again</button></div>
+        <div id="draft"></div>
+        <details class="box"><summary>Revise this page with AI</summary>
+        <small>Sends this page, shared notes and optional AI reference to your writing model. Review the new suggestions before appending.</small>
+        <div class="line"><input class="grow" id="revision" placeholder="Direction for this page"><button id="direct">Revise with AI</button></div></details>
+        </div>
+      </div>
+    </section>
+    <section data-stage="3">
+      <h3 id="renderTitle">Render your pages</h3>
+      <div class="box">
+        <strong id="renderInfo"></strong><progress id="artProgress" max="1" value="0"></progress>
+        <div class="line"><button id="renderShots" class="primary">Render empty shots on page</button><button id="renderChapter">Render chapter</button></div>
+        <small>Only empty storyboard shots are queued. Existing artwork is preserved. Keep this tab open during rendering.</small>
+      </div>
+      <div class="line"><button id="editPage">Edit page</button><button id="dashboard">Book dashboard &amp; export</button>
+      <button id="print">Print / PDF</button><button id="booklet">Two panels per sheet</button></div>
+      <button id="another">Start another adaptation</button>
+    </section>
+    </div>
+    <div class="wizardFoot"><button id="back">Back</button><output role="status"></output>
+    <button id="toStyle" class="primary">Choose cast &amp; style</button>
+    <button id="build" class="primary">Build storyboard</button>
+    <button id="add" class="primary">Append editable page</button></div>
+    </fieldset>
+    <div id="renderStrip" hidden><output id="renderStatus" role="status"></output><button id="stopShots" hidden>Stop after this shot</button></div>`;
   document.body.append(dialog);
   const el = id => dialog.querySelector("#" + id);
   const val = id => el(id).value.trim();
@@ -73,13 +155,135 @@
   const fields = dialog.querySelector("fieldset");
   function bind(id, fn, event="click") {
     el(id).addEventListener(event, async () => {
-      fields.disabled = true;
+      fields.disabled = true; syncSteps();
       report("Working…");
       try { await fn(); }
       catch (err) { report(err.message); }
-      finally { fields.disabled = false; }
+      finally { fields.disabled = false; syncSteps(); }
     });
   }
+  // Drafts stay in memory until the user appends them. Source and layout changes
+  // require an explicit rebuild, so Back and Next never erase shot edits.
+  let stage=0, imported=null, built=null, appended=false;
+  const steps=Array.from(dialog.querySelectorAll("[data-step]"));
+  const rtl=()=>["Arabic","Urdu"].includes(val("language"));
+  const key=()=>JSON.stringify([val("source"),val("format"),val("count"),val("pace"),val("chapterName")]);
+  const draftExists=()=>el("draft").children.length>0;
+  function inputScenes(){
+    if(imported && val("source")===imported.body) return imported.scenes;
+    return val("source").split(/^\s*\*\*\*\s*$/m).map(body=>({body,source:origin}));
+  }
+  function sourceSummary(){
+    const body=val("source"), words=body?body.split(/\s+/u).length:0;
+    const name=imported?.title || (origin?"Larry scene":"Local text");
+    el("sourceInfo").textContent=name+" · "+words.toLocaleString()+" words";
+    el("toStyle").disabled=!body;
+  }
+  const splitBeats=()=>val("source").split(/\n+|(?<=[.!?。！？])\s+/u).filter(Boolean);
+  function estimate(){
+    const multi=val("format")==="chapter";
+    el("paceLabel").hidden=el("chapterName").hidden=multi===false;
+    el("generateIdea").disabled=multi;
+    try {
+      const plan=multi?planChapter(inputScenes(),+val("count"),+val("pace")):null;
+      const n=plan?plan.reduce((sum,p)=>sum+p.rows.length,0):Math.min(+val("count"),splitBeats().length);
+      el("estimate").textContent=(plan?plan.length+" pages":"1 page")+" · "+n+(n===1?" shot":" shots");
+      el("build").disabled=!val("source");
+    }catch(e){el("estimate").textContent=e.message;el("build").disabled=true;}
+    el("build").textContent=draftExists()?(key()===built?"Resume storyboard":"Rebuild storyboard"):"Build storyboard";
+    syncSteps();
+  }
+  function syncSteps(){
+    const ready=draftExists() && built===key() && !appended;
+    steps.forEach((b,i)=>{
+      b.disabled=fields.disabled || (i===1 && !val("source")) || (i===2 && !ready) || (i===3 && !project?.pages?.length);
+      if(stage===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");
+    });
+    el("close").disabled=fields.disabled;
+  }
+  function progressInfo(){
+    const page=project.pages.find(p=>p.id===S.pageId) || project.pages[0];
+    if(!page)return;
+    const group=page.storyChapter;
+    const selected=group?project.pages.filter(p=>p.storyChapter?.id===group.id):[page];
+    const stats=selected.map(pages.pageStatus);
+    const sum=k=>stats.reduce((s,a)=>s+a[k],0);
+    el("artProgress").max=sum("total")||1; el("artProgress").value=sum("ready");
+    el("renderTitle").textContent=group?.title || page.name;
+    el("renderInfo").textContent=selected.length+" page(s) · "+sum("ready")+" of "+sum("total")+" frames with artwork";
+    el("renderChapter").hidden=!group;
+    el("renderChapter").disabled=!stats.some(a=>a.pending.length);
+    el("renderShots").disabled=!pages.pageStatus(page).pending.length;
+    el("renderShots").textContent="Render page "+(project.pages.indexOf(page)+1);
+  }
+  function go(n){
+    if (n===3) {
+      if(!project.pages.length)return report("Append a page first.");
+      if(!project.pages.some(p=>p.id===S.pageId)) S.pageId=project.pages[0].id;
+      if(S.mode!=="page") document.getElementById("modePage").click();
+      else pages.selectPage(S.pageId);
+      progressInfo();
+    }
+    stage=n;
+    for(const section of dialog.querySelectorAll("[data-stage]")) section.hidden=+section.dataset.stage!==n;
+    el("wizardBody").scrollTop=0;
+    el("toStyle").hidden=n!==0; el("build").hidden=n!==1; el("add").hidden=n!==2;
+    el("back").hidden=n===0 || (n===3 && (appended || !draftExists()));
+    el("renderStrip").hidden=n!==3;
+    if(n===0)sourceSummary();
+    if(n===1)estimate();
+    if(n===2)preview();
+    syncSteps();
+    report(["Choose a scene, a chapter or your own text.","Adjust the layout and add optional cast references.",
+      "Check each shot before appending. Drafts stay in this tab.","Rendering is optional. Open the dashboard to choose pages and export."][n]);
+  }
+  function preview(){
+    const cards=Array.from(el("draft").children), n=cards.length;
+    const grid=el("layoutPreview");
+    grid.replaceChildren();
+    if(!n)return;
+    const frames=pages.storyPage(cards.map((_,i)=>({id:String(i),text:""})),rtl(),"Preview").frames;
+    const x=Math.min(...frames.map(f=>f.x)), y=Math.min(...frames.map(f=>f.y));
+    const w=Math.max(...frames.map(f=>f.x+f.w))-x, h=Math.max(...frames.map(f=>f.y+f.h))-y;
+    frames.forEach((f,i)=>{
+      const tile=document.createElement("div");tile.textContent=i+1;
+      tile.style.cssText="position:absolute;left:"+100*(f.x-x)/w+"%;top:"+100*(f.y-y)/h+"%;width:"+100*f.w/w+"%;height:"+100*f.h/h+"%";
+      tile.onclick=()=>cards[i].children[1].focus();
+      grid.append(tile);
+      cards[i].onfocusin=()=>Array.from(grid.children).forEach((v,j)=>v.classList.toggle("active",j===i));
+    });
+    el("pageInfo").textContent=chapter?"Page "+(current+1)+" of "+chapter.pages.length:"Single page";
+    el("excerpt").textContent=chapter?chapter.pages[current].excerpt:val("source");
+    el("castSummary").textContent=n+" shots · "+(rtl()?"Right to left":"Left to right")+" · "+val("style");
+  }
+  function clearStory(){
+    if(!appended && (draftExists() || val("source")) && !confirm("Discard this draft? Saved pages will stay in your project."))return;
+    resetPlan();origin=null;imported=null;built=null;appended=false;
+    for(const id of ["source","chapterName","revision","reference","cast","person","localPic"])el(id).value="";
+    linkedEntry=null;el("bankPerson").value="";
+    el("renderStatus").textContent="";el("format").value="single";
+    go(0);
+  }
+  steps.forEach((b,i)=>b.onclick=()=>go(i));
+  el("clearStory").onclick=el("another").onclick=clearStory;
+  el("configure").onclick=()=>document.getElementById("openConnections").click();
+  el("dashboard").onclick=()=>{dialog.close();document.getElementById("openBook").click();};
+  el("editPage").onclick=()=>{dialog.close();document.getElementById("modePage").click();};
+  el("toStyle").onclick=()=>go(1);
+  el("back").onclick=()=>go(stage===3 && built!==key()?1:stage-1);
+  el("source").oninput=()=>{origin=null;imported=null;sourceSummary();syncSteps();};
+  for (const id of ["format","count","pace","chapterName"])el(id).oninput=estimate;
+  el("match").onclick=()=>{
+    for(const card of el("draft").children)card.lastElementChild.replaceWith(castPicker(card.children[1].value));
+    report("Names matched on this page. Check pronouns and off-screen references.");
+  };
+  bind("build",()=>{
+    if(draftExists() && key()===built)return go(2);
+    if(draftExists() && !confirm("Rebuild from the updated source and layout? This replaces the current draft edits."))return report("Kept draft.");
+    if(val("format")==="chapter") beginChapter(inputScenes(),val("chapterName")||"Chapter");
+    else {resetPlan();singlePage();}
+    built=key();appended=false;go(2);
+  });
   // References are local to ComfyUI. Only IDs and filenames travel with projects.
   let roster = [], linkedEntry = null;
   const norm = s => s.normalize("NFKC").trim().toLowerCase();
@@ -251,7 +455,6 @@
     el("pageNav").hidden = true;
     el("source").readOnly = false;
     el("add").textContent = "Append editable page";
-    for (const key of ["manual","count","pace","plan","voice"]) el(key).disabled = false;
     el("draft").replaceChildren();
   }
   function capture() {
@@ -264,7 +467,7 @@
     el("reviewPage").value = String(i);
     el("previous").disabled = i === 0;
     el("next").disabled = i === chapter.pages.length-1;
-    el("source").value = page.excerpt;
+    el("wizardBody").scrollTop=0;
     show(page.rows);
     report(chapter.title+" · "+chapter.pages.length+" pages · "+chapter.total+" shots. AI revisions apply to this page only.");
   }
@@ -273,9 +476,6 @@
     for (const p of plan) p.excerpt = p.rows.map(r => r.shot).join("\n");
     resetPlan();
     chapter = {title,pages:plan,total:plan.reduce((n,p)=>n+p.rows.length,0)};
-    origin = null;
-    el("source").readOnly = true;
-    for (const key of ["manual","count","pace","plan","voice"]) el(key).disabled = true;
     options("reviewPage",plan.map((p,i)=>({id:String(i),title:"Page "+(i+1)+" / "+plan.length+" · "+p.rows.length+" shots"})));
     el("add").textContent = "Append "+plan.length+" pages";
     el("pageNav").hidden = false;
@@ -284,17 +484,6 @@
   el("previous").onclick = () => review(current-1);
   el("next").onclick = () => review(current+1);
   el("reviewPage").onchange = () => review(+val("reviewPage"));
-  el("exitPlan").onclick = () => {
-    if (!confirm("Discard chapter edits and return to the original text?")) return;
-    el("source").value = chapter.original;
-    resetPlan(); report("Ready for a new layout.");
-  };
-  bind("plan", () => {
-    if (el("draft").children.length && !confirm("Replace this draft with a chapter plan?")) return;
-    const body = val("source");
-    beginChapter(body.split(/^\s*\*\*\*\s*$/m).map(body=>({body,source:origin})),val("chapterName") || "Chapter");
-    chapter.original = body;
-  });
   bind("loadChapter", async () => {
     const choice = chapters.find(c => c.id === val("chapter"));
     if (!choice) throw Error("Choose a Larry chapter.");
@@ -305,8 +494,12 @@
       const data = await request("scene",{scene});
       scenes.push({body:data.body,source:{book:val("book"),scene,sha256:data.sha256}});
     }
-    beginChapter(scenes,choice.title);
-    chapter.original = scenes.map(s=>s.body).join("\n\n***\n\n");
+    const body = scenes.map(s=>s.body).join("\n\n***\n\n").trim();
+    if (!body) throw Error("This chapter has no text.");
+    resetPlan(); imported={scenes,title:choice.title,body}; origin=null; appended=false;
+    el("chapterName").value=choice.title; el("source").value=body;
+    el("format").value="chapter"; go(1);
+
   });
   let stopRequested = false;
   el("stopShots").onclick = () => {
@@ -318,9 +511,9 @@
   el("renderShots").onclick = () => renderSelected(false);
   async function renderSelected(all) {
     if (fields.disabled) return;
-    const progress = msg => el("renderStatus").textContent = msg;
+    const progress = msg => {el("renderStatus").textContent=msg;progressInfo();};
     if (S.mode !== "page" || !S.pageId) return progress("Select a page in Page mode first.");
-    fields.disabled = true;
+    fields.disabled = true; syncSteps();
     stopRequested = false;
     el("renderShots").disabled = el("renderChapter").disabled = true;
     el("stopShots").hidden = false;
@@ -340,7 +533,7 @@
     finally {
       fields.disabled = false;
       el("renderShots").disabled = el("renderChapter").disabled = false;
-      el("stopShots").hidden = true;
+      el("stopShots").hidden = true; progressInfo(); syncSteps();
     }
   };
   dialog.oncancel = e => { if (fields.disabled) e.preventDefault(); };
@@ -351,6 +544,8 @@
     if (!S.project || S.loading) return CS.status("Open a project first.");
     if (project !== S.project) {
       project = S.project; origin = null; linkedEntry = null;
+      stage=0; imported=null; built=null; appended=false;
+      el("chapterName").value=""; el("format").value="single";
       roster = [];
       for (const panel of [...project.panels].reverse()) {
         for (const r of panel.storyCast || []) {
@@ -365,6 +560,8 @@
     }
     el("renderStatus").textContent = "";
     dialog.showModal();
+    el("projectLabel").textContent=project.name;
+    go(stage===3 && !project.pages.length?0:stage);
   };
   async function post(url, body) {
     const res = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json","X-Comic-Studio":"storyboard"}, body:JSON.stringify(body)});
@@ -392,10 +589,12 @@
   });
   function source(body, link=null) {
     if ((val("source") || el("draft").children.length) && !confirm("Replace the scene and draft? Cast notes will stay.")) return report("Kept draft.");
-    resetPlan(); el("source").value = body; origin = link;
+    resetPlan(); imported=null; appended=false; el("source").value = body; origin = link;
+    el("format").value="single";el("chapterName").value="";sourceSummary();
     report("Choose a panel count and draft your page.");
   }
   bind("load", async () => {
+    if (!val("scene")) throw Error("Load books and choose a scene first.");
     const scene = await request("scene");
     source(scene.body, {book:val("book"), scene:val("scene"), sha256:scene.sha256});
   });
@@ -409,7 +608,7 @@
     const Voice = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Voice) throw Error("Dictation unavailable in this browser.");
     recognition = new Voice(); recognition.lang = languages[val("language")];
-    recognition.onresult = e => { el("source").value += " " + e.results[0][0].transcript; report("Added dictation."); };
+    recognition.onresult = e => { el("source").value += " " + e.results[0][0].transcript; el("source").oninput(); report("Added dictation."); };
     recognition.onerror = e => report(e.error); recognition.start(); report("Listening…");
   });
   function show(rows) {
@@ -424,18 +623,21 @@
       card.append(castPicker(r.shot,r.refs));
       return card;
     }));
+    preview();
     report("Review shots and lettering. Appending leaves existing pages intact.");
   }
   const read = () => Array.from(el("draft").children, ({children:c}) => ({shot:c[1].value.trim(), text:c[2].value.trim(), type:c[3].value}));
-  bind("manual", () => {
-    const beats = val("source").split(/\n+|(?<=[.!?。！？])\s+/u).filter(Boolean), n = +val("count");
+  function singlePage(){
+    const beats = splitBeats();
+    const n = Math.min(+val("count"),beats.length);
+    if(n)el("count").value=String(n);
     if (!beats.length) throw Error("Enter a scene first.");
     show(Array.from({length:n}, (_,i) => {
       const shot = beats.slice(Math.ceil(i*beats.length/n),Math.ceil((i+1)*beats.length/n)).join(" ");
       const quote = shot.match(/[“"]([^”"]+)[”"]/);
       return {shot, text:quote?.[1] || "", type:quote ? "speech" : "caption"};
     }));
-  });
+  }
   async function reference() {
     const file = el("reference").files[0];
     if (!file) return;
@@ -445,17 +647,26 @@
     canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height); img.close();
     return canvas.toDataURL("image/jpeg",.82);
   }
-  bind("direct", async () => {
+  bind("generateIdea",()=>generate(true));
+  bind("direct",()=>generate(false));
+  async function generate(fresh) {
+    if(fresh && draftExists() && !confirm("Replace your current draft with a new AI page?"))return report("Kept draft.");
     const spec = Object.fromEntries(["count","source","cast","revision","style","tone","palette","language"].map(k => [k,val(k)]));
-    spec.draft = read();
-    if (chapter) spec.count = spec.draft.length;
+    spec.draft = fresh?[]:read();
+    if (chapter && !fresh) {spec.count = spec.draft.length;spec.source=chapter.pages[current].excerpt;}
     if (!spec.source && !spec.draft.length) throw Error("Enter an idea or scene first.");
     const result = await request("direct",{spec, image:await reference()});
+    if (fresh) {
+      if(!Array.isArray(result.panels) || result.panels.length!==+spec.count || result.panels.some(r=>typeof r?.shot!=="string" || typeof r.text!=="string"))throw Error("Invalid model response. Kept draft.");
+      resetPlan();
+    }
     show(result.panels);
+    built=key();appended=false;go(2);
     if (typeof result.cast === "string" && result.cast.trim()) el("cast").value = result.cast;
-  });
+  }
   bind("add", async () => {
     if (project !== S.project || S.loading) throw Error("Reopen the storyboard in your project.");
+    if (appended || built!==key()) throw Error("Rebuild the storyboard first.");
     if (chapter) chapter.pages[current].rows = capture();
     const groups = chapter ? chapter.pages : [{rows:capture(),source:origin}];
     for (const [i,g] of groups.entries()) {
@@ -477,8 +688,11 @@
     await CS.reloadBank();
     if (project !== S.project || S.loading) throw Error("Project changed. Nothing appended.");
     project.panels.push(...panels); project.pages.push(...newPages); S.pageId = newPages[0].id;
-    CS.save(); dialog.close(); pages.setMode("page");
-    CS.status("Added "+newPages.length+" page(s). Reopen Story to page to render empty shots.");
+    CS.save();
+    appended=true;resetPlan();imported=null;origin=null;built=null;
+    el("source").value=el("chapterName").value=el("revision").value=el("reference").value="";
+    el("renderStatus").textContent="";
+    go(3);report("Added "+newPages.length+" page(s). Review or render when ready.");
   });
   for (const key of ["print","booklet"]) bind(key,async () => {await pages.printStory(key==="booklet"); report("Choose Save as PDF in the print dialog.");});
 })();
