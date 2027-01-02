@@ -81,6 +81,8 @@ After drafting, check the **In shot** boxes. Names in the shot suggest what to u
 
 On a saved asset, the **Render** buttons (full body, face close-up, turnaround and so on) can draw from the uploaded pictures too. Choose the **Style** and **Model** above the buttons. **Automatic** uses FLUX.2 Klein with the uploaded pictures when there are any, and the project's image model with the chosen tags otherwise. FLUX.2 Klein, Qwen and ComfyUI workflows with a Load Image node can see the pictures. Checkpoints such as Illustrious cannot and draw from the tags only. Renders you keep are not used as a source. Panoramas always use the tags and the project's model.
 
+To draw a character **in a pose**, type it next to **Pose**, choose one from the **Gallery**, or do both, then press **In this pose**. With FLUX.2 Klein a gallery pose is copied: it is first redrawn as a plain mannequin, so the sample's clothes do not carry over. Qwen and saved workflows get the pose in words only. Kept posed renders are never used as the character's reference in shots.
+
 Uploaded pictures are stored with the asset in `user/comic_bank/assets`. Single-story pictures and the copies used for drawing are in `input/larry_cast`. The project records filenames or asset IDs and optional book and entry IDs. Transfer both folders separately when moving a project. Removing a name from the roster leaves existing panels and files intact. The separate **AI reference** control sends its image to your configured writing model when you choose **Revise with AI**.
 
 ### Draw with your own ComfyUI workflows

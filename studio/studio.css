@@ -723,3 +723,11 @@ body.no-project #panels, body.no-project #subbar, body.no-project .nocreate, bod
 .ew-list button { display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; }
 .ew-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ew-list .meta { color: var(--dim); font-size: 11px; flex: none; }
+.cr-pose { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; } .cr-pose input { flex: 1; min-width: 90px; }
+.cr-pose .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 5px; white-space: nowrap; }
+.cr-pose .chip img { width: 22px; height: 28px; object-fit: cover; border-radius: 3px; background: #fff; } .cr-pose .chip button { padding: 0 5px; }
+.cr-poses { width: min(860px, 92vw); max-height: 86vh; padding: 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+.cr-poses::backdrop { background: #000a; } .cr-poses-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; } .cr-poses-head .grow { flex: 1; }
+.cr-poses-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; max-height: 62vh; overflow-y: auto; }
+.cr-poses-grid button { display: flex; flex-direction: column; gap: 4px; align-items: stretch; padding: 5px; } .cr-poses-grid button.on { border-color: var(--accent); background: var(--accent2); }
+.cr-poses-grid img { width: 100%; height: 150px; object-fit: contain; background: #fff; border-radius: 4px; }

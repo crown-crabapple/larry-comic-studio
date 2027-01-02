@@ -4,7 +4,7 @@
   const C = window.CSCreate, $ = (id) => document.getElementById(id);
   const esc = (s) => C.esc(s);
   const MODES = {
-    character: [["preview", "Full body"], ["turnaround", "Turnaround sheet"], ["face", "Face close-up"]],
+    character: [["preview", "Full body"], ["turnaround", "Turnaround sheet"], ["face", "Face close-up"], ["pose", "In this pose"]],
     clothing: [["preview", "Worn"], ["flat", "Laid out"]],
     accessory: [["preview", "Close-up"]],
     item: [["preview", "Still life"]],
@@ -32,7 +32,31 @@
   }
   const artModel = (D) => { const v = look("Model"); return modelList(D).some(([id, , off]) => id === v && !off) ? v : "auto"; };
   const modelNote = (D, k) => (artModel(D).startsWith("checkpoint:") && uploaded(D) ? "<b>This model cannot see your uploaded pictures.</b> It draws from the chosen tags only. " : "") +
+    (k === "character" && C.poseChoice.id && /^(qwen|workflow:)/.test(artModel(D)) ? "This model gets the gallery pose in words only. FLUX.2 Klein copies it. " : "") +
     (k === "location" ? "A 360° panorama always uses the project model and its own style." : "");
+  // ---------- the pose of an "In this pose" render: own words and / or a pose of the gallery ----------
+  const pose = C.poseChoice = C.poseChoice || { text: "", id: "", sample: 0 };
+  const poseName = (id) => id.replace(/^my_/, "").replace(/_/g, " ");
+  const poseImage = (p) => `/comic/api/pose_image/${encodeURIComponent(p.id)}?kind=${p.sample ? "sample&t=" + p.sample : "skeleton"}`;
+  const hasPose = () => !!(pose.id || pose.text.trim());
+  async function pickPose() {
+    const box = document.createElement("dialog"); box.className = "cr-poses";
+    box.innerHTML = `<div class="cr-poses-head"><b>Choose a pose</b><input type="search" placeholder="Search poses" aria-label="Search poses"><span class="grow"></span><button class="x">Close</button></div>
+      <div class="cr-poses-grid"><p class="note">Loading...</p></div><p class="note">Make your own in Create &rsaquo; Pose, or from a photo in Panel mode's pose gallery.</p>`;
+    document.body.append(box); box.onclose = () => box.remove(); box.querySelector(".x").onclick = () => box.close(); box.showModal();
+    const grid = box.querySelector(".cr-poses-grid"), find = box.querySelector("input");
+    let list;
+    try { list = await C.api("/comic/api/pose_list"); } catch (e) { grid.innerHTML = `<p class="note">${esc(e.message)}</p>`; return; }
+    const show = () => {
+      const q = find.value.trim().toLowerCase(), some = list.filter((p) => `${poseName(p.id)} ${p.tags}`.toLowerCase().includes(q));
+      grid.innerHTML = some.map((p) => `<button data-id="${esc(p.id)}" class="${p.id === pose.id ? "on" : ""}" title="${esc(p.tags)}"><img alt="" loading="lazy" src="${poseImage(p)}"><span>${esc(poseName(p.id))}</span></button>`).join("")
+        || `<p class="note">${list.length ? "No pose matches." : "The pose gallery is empty. Restart ComfyUI once to add the starter poses."}</p>`;
+      grid.querySelectorAll("button").forEach((b) => b.onclick = () => {
+        const p = list.find((x) => x.id === b.dataset.id); pose.id = p.id; pose.sample = p.sample; box.close(); C.renderCenter_();
+      });
+    };
+    find.oninput = show; show();
+  }
   C.fresh = C.fresh || [];            // renders not kept yet: [{url, image, mode, seed, kind, id}]
 
   async function runJob(recipe, body, onMsg) {
@@ -46,13 +70,14 @@
   C.runJob = runJob;
 
   async function render(mode) {
-    const D = C.draft, seed = Math.floor(Math.random() * 1e9), key = mode;
-    if (C.jobs[key]) return;
+    const D = C.draft, seed = Math.floor(Math.random() * 1e9), key = mode, posed = mode === "pose";
+    if (C.jobs[key] || (posed && !hasPose())) return;
+    const label = posed ? [pose.id && poseName(pose.id), pose.text.trim()].filter(Boolean).join(", ").slice(0, 60) : undefined;
     const drawn = mode === "pano" ? "" : [look("Style"), modelList(D).find(([v]) => v === artModel(D))[1].split(" · ").slice(0, 2).join(" · ")].filter(Boolean).join(", ");
     C.jobs[key] = { msg: "starting..." }; C.renderCenter_();
     try {
-      const r = await runJob("asset_render", { asset: { ...D, kind: C.kind }, mode, seed, ...(mode === "pano" ? {} : { model: artModel(D), style: look("Style") }) }, (m) => { C.jobs[key].msg = m; const el = $(`crJob_${key}`); if (el) el.textContent = m; });
-      C.fresh.unshift({ ...r, mode, seed, kind: C.kind, id: D.id || null, name: D.name, look: drawn });
+      const r = await runJob("asset_render", { asset: { ...D, kind: C.kind }, mode, seed, ...(mode === "pano" ? {} : { model: artModel(D), style: look("Style") }), ...(posed ? { stance: pose.text, pose_id: pose.id } : {}) }, (m) => { C.jobs[key].msg = m; const el = $(`crJob_${key}`); if (el) el.textContent = m; });
+      C.fresh.unshift({ ...r, mode, label, seed, kind: C.kind, id: D.id || null, name: D.name, look: drawn });
       C.fresh = C.fresh.slice(0, 8);
     } catch (e) { C.flash("Render failed: " + e.message, true); }
     delete C.jobs[key]; C.renderCenter_();
@@ -329,12 +354,14 @@
           `<option ${m === (D.model || "female") ? "selected" : ""}>${m}</option>`).join("")}</select></div>` : ""}
         <div class="row"><span>Style</span><select id="crStyle">${STYLES.map((s) => `<option value="${s}" ${s === look("Style") ? "selected" : ""}>${s || "Default"}</option>`).join("")}</select></div>
         <div class="row"><span>Model</span><select id="crArtModel">${modelList(D).map(([v, lab, off]) => `<option value="${esc(v)}" ${v === artModel(D) ? "selected" : ""} ${off ? "disabled" : ""}>${esc(lab)}</option>`).join("")}</select></div>
+        ${k === "character" ? `<div class="row"><span>Pose</span><span class="cr-pose">${pose.id ? `<span class="chip"><img alt="" src="${poseImage(pose)}">${esc(poseName(pose.id))}<button id="crPoseClear" title="Remove this pose" aria-label="Remove this pose">&#x2715;</button></span>` : ""}
+          <input id="crPose" maxlength="400" value="${esc(pose.text)}" aria-label="Pose in words" placeholder="${pose.id ? "Add details, e.g. holding a lantern" : "e.g. kneeling, reaching out with one hand"}"><button id="crPosePick">Gallery</button></span></div>` : ""}
         <p class="note">${modelNote(D, k)}</p>
-        <div class="btns">${MODES[k].map(([m, lab]) => `<button data-m="${m}" ${C.jobs[m] ? "disabled" : ""}>${C.jobs[m] ? "..." : lab}</button>`).join("")}
+        <div class="btns">${MODES[k].map(([m, lab]) => `<button data-m="${m}" ${C.jobs[m] || (m === "pose" && !hasPose()) ? "disabled" : ""}>${C.jobs[m] ? "..." : lab}</button>`).join("")}
           ${k === "character" ? `<label class="cr-switch" title="${D.id ? "On: Panel mode lists this character (kept in step when you save). Off: removed from Panel mode." : "Save the character first"}">
             <input type="checkbox" id="crExport" ${D.in_panels ? "checked" : ""} ${D.id ? "" : "disabled"}><span class="knob"></span>Use in panels</label>` : ""}</div>
         ${Object.entries(C.jobs).map(([m, j]) => `<div class="note" id="crJob_${m}">${esc(j.msg)}</div>`).join("")}
-        <p class="note">${k === "character" ? "Full body uses the standing guide pose; left/right details are painted into that limb afterwards. Characters wear a plain base layer until clothing is added (switch: Quick edit > Details > Base layer)." :
+        <p class="note">${k === "character" ? "Full body uses the standing guide pose; In this pose uses the Pose above; left/right details are painted into that limb afterwards. Characters wear a plain base layer until clothing is added (switch: Quick edit > Details > Base layer)." :
           k === "clothing" ? "Worn = on a plain model; Laid out = the piece alone. Keep the best ones: they become the training set." :
           "Keep the renders you like; they are the references and the training set."}</p>
       ${fresh.length ? `<hr class="cr-sep"><h3 class="cr-refhead">New renders (${fresh.length})<span class="grow"></span>
@@ -379,6 +406,12 @@
     for (const [id, key] of [["crStyle", "Style"], ["crArtModel", "Model"]])
       $(id).onchange = (e) => { localStorage.setItem("comicStudio.asset" + key, e.target.value); C.renderCenter_(); };
     el.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => render(b.dataset.m));
+    if ($("crPose")) {
+      $("crPose").oninput = (e) => { pose.text = e.target.value; el.querySelector('[data-m="pose"]').disabled = !!C.jobs.pose || !hasPose(); };
+      $("crPose").onkeydown = (e) => { if (e.key === "Enter") render("pose"); };
+      $("crPosePick").onclick = pickPose;
+      if ($("crPoseClear")) $("crPoseClear").onclick = () => { pose.id = ""; pose.sample = 0; C.renderCenter_(); };
+    }
     el.querySelectorAll("[data-main]").forEach((b) => b.onclick = () => setMain(b.dataset.main));
     wireRefs(el);
     $("crRefUpload").onclick = async () => {

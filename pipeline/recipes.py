@@ -1522,12 +1522,33 @@ def _uploaded(asset, mode="preview"):
     return found
 
 
-def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", style=""):
+def _asset_pose(stance="", pose_id=""):
+    """The pose of an "In a pose" render: (words, picture to copy or None, (width, height)). stance: the author's own
+    words; pose_id: a pose of the gallery. Its sample picture is used, or the skeleton when it has no sample."""
+    stance, pose_id = " ".join(str(stance or "").split()).strip(" ."), str(pose_id or "")
+    if len(stance) > 400:
+        raise ValueError("Keep the pose under 400 characters.")
+    if not pose_id:
+        if not stance:
+            raise ValueError("Type a pose or choose one from the gallery.")
+        return stance, None, POSE_STD[::-1] if _re.search(r"\b(lying|lies|sleeping|crawling)\b", stance, _re.I) else POSE_STD
+    folder = os.path.join(INPUT_DIR, "comic_poses")
+    skeleton = os.path.join(folder, "single", f"{pose_id}.png")
+    if not _re.fullmatch(r"[\w-]+", pose_id) or not os.path.isfile(skeleton):
+        raise ValueError("This pose is no longer in the gallery. Choose another one.")
+    sample = os.path.join(folder, "samples", f"{pose_id}.jpg")
+    words = ", ".join(filter(None, (_pose_tags().get(pose_id) or pose_id.removeprefix("my_").replace("_", " "), stance)))
+    return words, sample if os.path.isfile(sample) else skeleton, _pose_frame(pose_id) or POSE_STD
+
+
+def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", style="", stance="", pose_id=""):
     """Render an asset with a model that reads sentences (FLUX.2 Klein, Qwen or a saved workflow), from the uploaded
     pictures when there are any."""
     import library as LIB
     kind, aid = asset.get("kind", "character"), asset.get("id")
     views = kind == "character" and mode == "turnaround" and model == "klein"
+    posed, guide, frame = _asset_pose(stance, pose_id) if mode == "pose" else ("", None, None)
+    guide = guide if model == "klein" else None            # the other models get the pose in words
     found, flow = _uploaded(asset, mode if views or mode != "turnaround" else "preview"), None
     if model == "klein" and _klein_missing():
         raise ValueError("FLUX.2 Klein is missing " + ", ".join(_klein_missing()))
@@ -1541,7 +1562,7 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
             raise ValueError(f'Workflow "{model[9:]}" {e}.') from e
         found = found[:len(flow["references"])]
     def images(n):
-        return " and ".join(f"image {i + 1}" for i in range(n))
+        return " and ".join(f"image {i + 1 + bool(guide)}" for i in range(n))
     words = {"character": "Keep the same face, hair, skin and build as the person in",
              "creature": "Keep the same shape, markings and colors as the creature in",
              "location": "Keep the same architecture, materials and colors as the place in"}.get(
@@ -1554,6 +1575,7 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
     tags = ", ".join(x for x in tags.split(", ") if x and x not in ("1girl", "1boy", "solo", "no humans"))
     def describe(view, n, same_clothes=False):
         clothes = " The clothes are the same too." if kind == "character" and (not outfit or same_clothes) else ""
+        clothes += " Only the pose is different." if posed else ""
         return "\n".join(filter(None, (
             view + ".", n and f"{words} {images(n)}.{clothes}", f"Details: {tags}." if tags else "",
             "" if kind == "location" else "Plain white background. No text.",
@@ -1566,9 +1588,17 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
         texts = [describe(f"{whole}, seen {seen}", len(front) if not i else len(around) + 1, i > 0)
                  for i, seen in enumerate(TURNAROUND_VIEWS)]
         return _klein_turnaround(texts, front, around, seed, prefix or f"comic_studio/assets/{kind}_{aid or 'draft'}_{mode}")
-    text = describe(ASSET_VIEWS.get((kind, mode), "The object alone, shown whole"), len(found))
+    text = ASSET_VIEWS.get((kind, mode), "The object alone, shown whole")
+    if guide:
+        text = (f"Replace the mannequin in image 1 with one person in exactly the same pose, {posed}, the full body from head to "
+                "feet. The mannequin only shows the pose, not the build")
+    elif posed:
+        text = f"One person, the full body from head to feet, {posed}"
+    text = describe(text, len(found))
     f = ASSET_FRAMING.get((kind, mode)) or ASSET_FRAMING[(kind, "preview")]
     w, h = (1536, 1024) if mode == "turnaround" else f[2:4]
+    if frame:
+        w, h = frame
     if kind == "location":
         w, h = (asset.get("size") or LOCATION_ASPECT.get(asset.get("aspect") or "portrait", (896, 1152)))[:2]
     scale = min(1, ((1_400_000 if mode == "turnaround" else 900_000) / (int(w) * int(h))) ** .5)
@@ -1580,7 +1610,8 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
         except W.WorkflowError as e:
             raise ValueError(f'Workflow "{model[9:]}" {e}.') from e
     if model == "klein":
-        return _klein_graph(text, pictures, size, seed, prefix)
+        job = _klein_graph(text, pictures, size, seed, prefix)
+        return _klein_pose(job, _cast_copy(guide), posed, "samples" in guide.replace(os.sep, "/").split("/")) if guide else job
     from qwen_edit import edit_graph
     scale = min(1, (720896 / (size["width"] * size["height"])) ** .5)
     size = {k: max(256, round(v * scale / 16) * 16) for k, v in size.items()}
@@ -1592,20 +1623,23 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
 
 
 def asset_render(asset, mode="preview", seed=1, prefix=None, framing=None, fneg=None, pose=None, size=None,
-                 face_detail=None, extra="", model=None, style=""):
+                 face_detail=None, extra="", model=None, style="", stance="", pose_id=""):
     """Render a Create-mode asset (saved or a draft). Characters: OpenPose standing guide + face detail; left/right
     details (tattoo on the left arm...) are painted afterwards inside that limb's mask. Clothing is shown worn by a
-    plain model of the chosen gender (or laid flat), accessories/items as still lifes, locations as scenery."""
+    plain model of the chosen gender (or laid flat), accessories/items as still lifes, locations as scenery.
+    mode "pose": a character in the pose of stance (words) and / or pose_id (a pose of the gallery)."""
     import library as LIB
     from creator import route_assets, SHEET_POS, SHEET_NEG
     if style not in ASSET_STYLES:
         raise ValueError("Unknown style.")
+    if mode == "pose" and asset.get("kind", "character") != "character":
+        raise ValueError("Only characters can be posed.")
     checkpoint = None
     if mode != "pano":
         if model == "auto":                                # the uploaded pictures when there are any, else the tags
             model = "klein" if _uploaded(asset, mode) and not _klein_missing() else None
         if model in ("klein", "qwen") or str(model).startswith("workflow:"):
-            return asset_in_words(asset, mode, seed, prefix, model, style)
+            return asset_in_words(asset, mode, seed, prefix, model, style, stance, pose_id)
         if model:
             import folder_paths
             checkpoint = str(model).removeprefix("checkpoint:")
@@ -1616,6 +1650,10 @@ def asset_render(asset, mode="preview", seed=1, prefix=None, framing=None, fneg=
     kind = asset.get("kind", "character")
     if kind == "character" and mode == "face" and framing is None:
         asset = _face_asset(asset)
+    if mode == "pose":                                     # tags: the skeleton guides, as in Panel mode
+        posed, guide, size = _asset_pose(stance, pose_id)
+        framing = f"solo, full body, {posed}, simple background, white background"
+        pose = f"{POSE_DIR_REL}/{pose_id}.png" if guide else ""
     if kind == "location" and mode == "pano":                  # 360 panorama master (panorama.py, BACKLOG 45)
         import panorama as PANO
         B = _loc_base_tags(asset)
@@ -1677,7 +1715,7 @@ def asset_render(asset, mode="preview", seed=1, prefix=None, framing=None, fneg=
         "de": {"class_type": "VAEDecode", "inputs": {"samples": ["ks", 0], "vae": ["ck", 2]}},
     })
     img = ["de", 0]
-    if face_detail if face_detail is not None else (kind in ("character", "clothing") and mode in ("preview", "face")):
+    if face_detail if face_detail is not None else (kind in ("character", "clothing") and mode in ("preview", "face", "pose")):
         G.update({
             "fd": {"class_type": "UltralyticsDetectorProvider", "inputs": {"model_name": "bbox/face_yolov8m.pt"}},
             "fdt": {"class_type": "FaceDetailer", "inputs": {
@@ -2257,6 +2295,39 @@ def _klein_graph(text, pictures, size, seed, prefix):
         "out": node("SaveImage", images=["decode", 0], filename_prefix=prefix),
     })
     return {"prompt": G, "output_node": "out"}
+
+
+def _klein_pose(job, guide, posed, sample):
+    """Puts a pose picture in front of a FLUX.2 Klein job. The picture is first redrawn as a bare mannequin: a character's
+    own standing picture outweighs a pose picture, and a dressed figure lends its clothes."""
+    def node(kind, **inputs):
+        return {"class_type": kind, "inputs": inputs}
+
+    G = job["prompt"]
+    look = "plain light grey artist's mannequin, smooth, jointed, no face, no hair, no clothes, no shoes"
+    text = (f"Replace the person in image 1 with a {look}, in exactly the same pose, {posed}." if sample else
+            f"A {look}, the full body from head to feet, in exactly the pose of the colored stick figure in image 1, {posed}. "
+            "The stick figure shows the arms and legs.") + " Plain white background."
+    for n in G.values():                                   # the mannequin becomes image 1
+        if n["class_type"] in ("ReferenceLatent", "CFGGuider"):
+            for k, v in n["inputs"].items():
+                if v in (["positive", 0], ["negative", 0]):
+                    n["inputs"][k] = ["figure_" + v[0], 0]
+    G.update({
+        "guide": node("LoadImage", image=guide),
+        "guide_scaled": node("ImageScaleToTotalPixels", image=["guide", 0], upscale_method="area", megapixels=0.5, resolution_steps=1),
+        "guide_encoded": node("VAEEncode", pixels=["guide_scaled", 0], vae=["vae", 0]),
+        "pose_text": node("CLIPTextEncode", text=text, clip=["clip", 0]),
+        "pose_none": node("ConditioningZeroOut", conditioning=["pose_text", 0]),
+        "pose_pos": node("ReferenceLatent", conditioning=["pose_text", 0], latent=["guide_encoded", 0]),
+        "pose_neg": node("ReferenceLatent", conditioning=["pose_none", 0], latent=["guide_encoded", 0]),
+        "pose_guider": node("CFGGuider", model=["model", 0], positive=["pose_pos", 0], negative=["pose_neg", 0], cfg=1.0),
+        "figure": node("SamplerCustomAdvanced", noise=["noise", 0], guider=["pose_guider", 0], sampler=["sampler", 0],
+                       sigmas=["sigmas", 0], latent_image=["latent", 0]),
+        "figure_positive": node("ReferenceLatent", conditioning=["positive", 0], latent=["figure", 0]),
+        "figure_negative": node("ReferenceLatent", conditioning=["negative", 0], latent=["figure", 0]),
+    })
+    return job
 
 
 def _klein_turnaround(texts, front, around, seed, prefix, size=(480, 960)):

@@ -56,7 +56,7 @@ assert len(L.get_asset("item", "flask")["refs"]) == 1
 import ast, json, re
 tree = ast.parse((root / "pipeline" / "recipes.py").read_text(encoding="utf-8"))
 tree.body = [n for n in tree.body if getattr(n, "name", None) in ("_story_asset", "_story_refs", "_story_cast_list", "_face_asset", "_has_outfit",
-                                                                       "asset_in_words", "_uploaded", "_klein_turnaround")
+                                                                       "asset_in_words", "_uploaded", "_klein_turnaround", "_asset_pose", "_klein_pose")
              or getattr(getattr(n, "targets", [None])[0], "id", None) in ("ASSET_VIEWS", "ASSET_STYLES", "FACE_BODY", "TURNAROUND_VIEWS", "ASSET_FRAMING", "LOCATION_ASPECT")]
 env = {"os": os, "_re": re, "_cast_copy": os.path.basename, "_story_image": lambda ref, bank: ref["file"]}
 exec(compile(tree, "recipes.py", "exec"), env)
@@ -110,6 +110,29 @@ for asset, count in ((b, 3), ({**b, "refs": []}, 0)):                           
     assert all(f"image {len(latents(v))}" in seen[v] and f"image {len(latents(v)) + 1}" not in seen[v] for v in (1, 2))
 text, pictures, size = (env.update(_klein_graph=lambda text, pictures, size, seed, prefix: (text, pictures, size)), env["asset_in_words"](a))[1]
 assert pictures == ["body_001.png", "face_001.png"]                                            # other renders keep two pictures
+
+# "In this pose": own words, or a gallery pose redrawn as a bare mannequin first
+shelf = Path(home.name) / "input" / "comic_poses"
+for d, f in (("single", "sitting.png"), ("samples", "sitting.jpg"), ("single", "my_leap.png")):
+    (shelf / d).mkdir(parents=True, exist_ok=True); (shelf / d / f).write_bytes(b"x")
+env.update(INPUT_DIR=str(shelf.parent), POSE_STD=(896, 1152), _pose_tags=lambda: {"sitting": "sitting, on chair"},
+           _pose_frame=lambda p: (1152, 896) if p == "my_leap" else None)
+posed = lambda **kw: env["asset_in_words"](a, "pose", **kw)
+text, pictures, size = posed(stance=" kneeling,  reaching out. ")
+assert "feet, kneeling, reaching out." in text and "standing" not in text and "image 1 and image 2" in text and "Only the pose" in text
+assert size["height"] > size["width"] and posed(stance="lying on the grass")[2]["width"] > 1000
+for wrong, kw in (("Type a pose", {}), ("no longer", {"pose_id": "../sitting"}), ("no longer", {"pose_id": "gone"}), ("under 400", {"stance": "x" * 401})):
+    refused(wrong, lambda: posed(**kw))
+env["_klein_graph"] = lambda text, pictures, size, seed, prefix: {"size": size, "prompt": {
+    "positive": {"class_type": "CLIPTextEncode", "inputs": {"text": text}}, "negative": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["positive", 0]}},
+    "pos0": {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["positive", 0]}}, "neg0": {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["negative", 0]}}}}
+for pid, guide, word in (("sitting", "sitting.jpg", "Replace the person"), ("my_leap", "my_leap.png", "stick figure")):
+    job = posed(pose_id=pid, stance="smiling"); G = job["prompt"]
+    assert G["guide"]["inputs"]["image"] == guide and word in G["pose_text"]["inputs"]["text"] and "no clothes" in G["pose_text"]["inputs"]["text"]
+    assert "mannequin in image 1" in G["positive"]["inputs"]["text"] and "image 2 and image 3" in G["positive"]["inputs"]["text"] and "smiling" in G["positive"]["inputs"]["text"]
+    assert G["pos0"]["inputs"]["conditioning"] == ["figure_positive", 0] and G["neg0"]["inputs"]["conditioning"] == ["figure_negative", 0]
+    assert G["figure_positive"]["inputs"]["conditioning"] == ["positive", 0] and G["negative"]["inputs"]["conditioning"] == ["positive", 0]
+assert job["size"]["width"] > job["size"]["height"]                                           # the pose's own wide frame
 js = [(root / "studio" / f).read_text(encoding="utf-8") for f in ("create_render.js", "storyboard.js")]
 assert json.loads(re.search(r"const STYLES = (\[.*?\]);", js[0])[1]) == list(env["ASSET_STYLES"])
 assert set(json.loads(re.search(r'options\("style", (\[.*?\])', js[1])[1])) < set(env["ASSET_STYLES"])

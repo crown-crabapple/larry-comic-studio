@@ -48,4 +48,14 @@ def _user_dir():
 
 
 BANK_ROOT = os.path.abspath(os.environ.get("COMIC_BANK") or os.path.join(_user_dir(), "comic_bank"))
-INPUT_DIR = os.path.join(COMFY, "input")
+
+
+def _input_dir():
+    try:                                    # ComfyUI Desktop keeps input/ outside the install (--input-directory)
+        import folder_paths
+        return os.path.abspath(folder_paths.get_input_directory())
+    except Exception:
+        return os.path.join(COMFY, "input")
+
+
+INPUT_DIR = _input_dir()
