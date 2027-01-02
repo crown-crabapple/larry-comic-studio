@@ -9,7 +9,10 @@
     a4: { name: "A4 (210 x 297 mm)", w: 210, h: 297 },
     us_comic: { name: "US comic (168 x 260 mm)", w: 168, h: 260 },
     square: { name: "Square (210 x 210 mm)", w: 210, h: 210 },
+    graphic_novel: { name: "Graphic novel (6 x 9 in)", w: 152.4, h: 228.6 },
+    digest: { name: "Digest (5.5 x 8.5 in)", w: 139.7, h: 215.9 },
   };
+  const sizeOf = (p) => (p.size === "custom" && p.custom) || SIZES[p.size] || SIZES.a4;
   // rows of frames: h = relative row height, cols = relative column widths
   const TEMPLATES = {
     splash: { name: "1 splash", rows: [{ h: 1, cols: [1] }] },
@@ -34,8 +37,8 @@
     applyTemplate(p, p.template);
     return p;
   }
-  const dims = (p) => { const z = SIZES[p.size] || SIZES.a4; return [mm(p, z.w + 2 * p.bleed), mm(p, z.h + 2 * p.bleed)]; };
-  const trim = (p) => { const z = SIZES[p.size] || SIZES.a4, b = mm(p, p.bleed); return { x: b, y: b, w: mm(p, z.w), h: mm(p, z.h) }; };
+  const dims = (p) => { const z = sizeOf(p); return [mm(p, z.w + 2 * p.bleed), mm(p, z.h + 2 * p.bleed)]; };
+  const trim = (p) => { const z = sizeOf(p), b = mm(p, p.bleed); return { x: b, y: b, w: mm(p, z.w), h: mm(p, z.h) }; };
   function live(p) { const t = trim(p), m = mm(p, p.margin); return { x: t.x + m, y: t.y + m, w: t.w - 2 * m, h: t.h - 2 * m }; }
 
   function applyTemplate(p, tid) {
@@ -367,7 +370,7 @@
     }
     const [W, H] = dims(p);
     $("props").innerHTML = `
-      <div class="row"><span>Size</span><select id="pgSize">${Object.entries(SIZES).map(([k, z]) => `<option value="${k}" ${k === p.size ? "selected" : ""}>${z.name}</option>`).join("")}</select></div>
+      <div class="row"><span>Size</span><select id="pgSize">${Object.entries(SIZES).map(([k, z]) => `<option value="${k}" ${k === p.size ? "selected" : ""}>${z.name}</option>`).join("")}${p.size === "custom" ? `<option value="custom" selected>Custom (${p.custom.w} x ${p.custom.h} mm)</option>` : ""}</select></div>
       <div class="row"><span>DPI</span><input class="num" inputmode="decimal" id="pgDpi" value="${p.dpi}"></div>
       <div class="row"><span>Bleed, margin</span><span><input class="num" inputmode="decimal" id="pgBleed" value="${p.bleed}"> <input class="num" inputmode="decimal" id="pgMargin" value="${p.margin}"> mm</span></div>
       <div class="row"><span>Gutter, border</span><span><input class="num" inputmode="decimal" id="pgGutter" step="0.5" value="${p.gutter}"> <input class="num" inputmode="decimal" id="pgBorder" step="0.1" value="${p.border}"> mm</span></div>
@@ -517,9 +520,10 @@
   }
 
   // Larry Comic Studio, 2026-12-31. Keep native IDs, layout and export drawing.
-  function storyPage(rows, rtl, name) {
+  function storyPage(rows, rtl, name, format) {
     bumpIds();
     const p = newPage(name);
+    Object.assign(p, format);                                      // size, dpi and custom size from the plan
     p.dir = rtl ? "rtl" : "ltr";
     applyTemplate(p, ["", "splash", "tiers2", "bigtop", "grid4", "manga5", "grid6"][rows.length]);
     rows.forEach((row, i) => {

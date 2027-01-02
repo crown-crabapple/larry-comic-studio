@@ -1334,6 +1334,12 @@ def _write(path, data):
     os.replace(tmp, path)                       # atomic: a crash never leaves half a project file
 
 
+# ---------------------------------------------------------------- the plan of a project (plan_api.py)
+from . import plan_api  # noqa: E402
+PLANS = plan_api.Plans(os.path.join(PROJECTS_DIR, "plans"), _write)
+plan_api.register(R, PLANS, _ppath)
+
+
 # ---------------------------------------------------------------- pack: a project's images into the repo
 PACK_DIR = os.path.join(PROJECTS_DIR, "files")
 
@@ -1434,6 +1440,7 @@ async def studio_project_new(request):
     now = _time.time()
     data = {"id": pid, "name": name, "created": now, "updated": now, "version": 1,
             "panels": body.get("panels") or [{"id": "p1", "name": "Panel 1", "loc": None, "layers": []}]}
+    PLANS.trash(pid)                            # left by a project file that was removed by hand
     _write(_ppath(pid), data)
     return web.json_response(data)
 
@@ -1467,6 +1474,7 @@ async def studio_project_delete(request):
         trash = os.path.join(PROJECTS_DIR, "_trash")
         os.makedirs(trash, exist_ok=True)
         os.replace(p, os.path.join(trash, f"{os.path.basename(p)[:-5]}_{int(_time.time())}.json"))
+        PLANS.trash(request.match_info["pid"])
     return web.json_response({"ok": True})
 
 

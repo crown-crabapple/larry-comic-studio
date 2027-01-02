@@ -86,8 +86,11 @@ async def tools():
         path, data = sent[-1]
         assert path.endswith("/command") and data["action"] == "add_page" and data["params"]["rtl"] is True
         assert data["params"]["shots"][0]["speaker"] == "left" and "model" not in data["params"]
+        await client.call_tool("update_plan", {"hook": {"logline": "A pilot must land."}, "beats": [{"title": "Landing", "kind": "climax"}]})
+        data = sent[-1][1]
+        assert data["action"] == "update_plan" and data["params"] == {"hook": {"logline": "A pilot must land."}, "beats": [{"title": "Landing", "kind": "climax"}]}
         count = len(sent)
-        for name, args in (("add_page", {"shots": [{"prompt": "x" * 501}]}), ("wait_for_job", {"job": "../x"}),
+        for name, args in (("update_plan", {"pages": [{"panels": [{"shot": "x"}] * 7}]}), ("add_page", {"shots": [{"prompt": "x" * 501}]}), ("wait_for_job", {"job": "../x"}),
                            ("save_workflow", {"name": "../x", "workflow": {}})):
             assert (await client.call_tool(name, args)).is_error
         assert len(sent) == count

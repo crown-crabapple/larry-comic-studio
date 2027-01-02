@@ -29,6 +29,9 @@ server = MCPServer("larry-comic", title="Larry Comic Studio", instructions="""
 Make comic pages in the author's open Larry Comic Studio. They watch the changes appear in their browser tab.
 Start with get_studio: it lists projects, cast, render models and saved ComfyUI workflows.
 Usual order: open_project or create_project, add_page, render_page, view_page, then edit_shot and redraw_shot to fix shots.
+For a longer comic, plan first: get_plan, then update_plan for the hook, beats, visual bible and rough pages. Let the author
+review the outline and the thumbnails before you call build_planned_page. Only the author can mark a review as passed.
+If a Larry or StoryForge server is connected, you can read a book's story plan, beats and characters there and bring them over.
 To keep a character, object or place looking the same, save a picture with add_reference and put its name in the cast.
 Each picture is drawn on its own, so repeat the setting, lighting and how each person looks in every shot.
 Ask before drawing many pages: each shot uses the author's graphics card for several seconds or more.
@@ -54,6 +57,77 @@ class View(BaseModel):
     y: float = Field(ge=0, le=1, description="Top edge, as a fraction of the picture's height")
     w: float = Field(gt=0, le=1, description="Width as a fraction")
     h: float = Field(gt=0, le=1, description="Height as a fraction")
+
+
+class Hook(BaseModel):
+    logline: str | None = Field(None, max_length=400)
+    premise: str | None = Field(None, max_length=4000)
+    why_visual: str | None = Field(None, max_length=2000, description="Why this story needs pictures")
+    theme_question: str | None = Field(None, max_length=600)
+    central_conflict: str | None = Field(None, max_length=2000)
+    protagonist_goal: str | None = Field(None, max_length=1000)
+    stakes: str | None = Field(None, max_length=1000)
+    audience: str | None = Field(None, max_length=300)
+
+
+class Look(BaseModel):
+    style: str | None = Field(None, max_length=200, description='Art style, for example "Graphic novel"')
+    mood: str | None = Field(None, max_length=300)
+    palette: list[str] | None = Field(None, max_length=8, description="Hex colors such as #4a6a7a")
+
+
+class Format(BaseModel):
+    trim: Literal["us_comic", "graphic_novel", "digest", "manga_b5", "a4", "square"] | None = None
+    pages: int | None = Field(None, ge=1, le=1000, description="Target page count")
+    dpi: Literal[300, 400, 600] | None = None
+    rtl: bool | None = Field(None, description="Right to left")
+    method: Literal["thumbnail", "prose", "panel"] | None = None
+
+
+class Entry(BaseModel):
+    id: str | None = Field(None, description="Left out for a new entry")
+    name: str | None = Field(None, min_length=1, max_length=80)
+    kind: Literal["character", "prop", "place"] | None = None
+    look: str | None = Field(None, max_length=300, description="Only what can be seen. Repeated in every shot that names them, unless they have pictures.")
+    role: str | None = Field(None, max_length=300)
+    want: str | None = Field(None, max_length=1000)
+    arc: str | None = Field(None, max_length=1000)
+    shape: str | None = Field(None, max_length=600, description="Silhouette and proportions")
+    notes: str | None = Field(None, max_length=8000)
+
+
+class Beat(BaseModel):
+    id: str | None = Field(None, description="Left out for a new beat")
+    title: str | None = Field(None, max_length=160)
+    kind: Literal["opening", "inciting", "rising", "turn", "midpoint", "low", "climax", "ending", "bridge"] | None = None
+    summary: str | None = Field(None, max_length=4000)
+    focus: str | None = Field(None, max_length=80, description='"theme", or the character whose arc this beat follows')
+    theme: str | None = Field(None, max_length=1000, description="How the beat tests the theme")
+    who: list[str] | None = Field(None, max_length=40, description="Characters by name or id")
+    pages: int | None = Field(None, ge=0, le=200)
+    cut: bool | None = Field(None, description="Leave the beat out of the book but keep it")
+    script: str | None = Field(None, max_length=60000, description="The scene as prose or screenplay")
+
+
+class Panel(BaseModel):
+    shot: str = Field(min_length=1, max_length=500, description="Angle, place and one visible action. No dialogue.")
+    text: str = Field("", max_length=90)
+    type: Literal["speech", "caption", "thought", "shout", "whisper", "radio"] = "speech"
+    speaker: str = Field("guess", max_length=80, description="A character's name or id, or left, right, main, off or guess")
+
+
+class PlannedPage(BaseModel):
+    id: str | None = Field(None, description="Left out for a new page, which is added at the end")
+    beat: str | None = Field(None, description="Id of its beat")
+    note: str | None = Field(None, max_length=2000)
+    reveal: bool | None = Field(None, description="Seen only after a page turn. Works on even pages.")
+    panels: list[Panel] | None = Field(None, max_length=6, description="Replaces all panels of the page")
+
+
+class Note(BaseModel):
+    stage: Literal["outline", "thumbnails", "roughs"]
+    text: str = Field(min_length=1, max_length=2000)
+    ref: str | None = Field(None, description="Id of a planned page")
 
 
 Kind = Literal["character", "creature", "clothing", "accessory", "item", "location"]
@@ -208,6 +282,36 @@ def view_reference(name: str, kind: Kind | None = None) -> Image:
     if "image" not in result:
         raise ToolError("The studio is busy. Try again when the current job finishes.")
     return Image(data=base64.b64decode(result["image"]), format="jpeg")
+
+
+@server.tool(annotations=READ)
+def get_plan() -> dict:
+    """Read the open project's plan: hook, beats, visual bible, format, rough pages, reviews, feedback notes and checks."""
+    return ask("get_plan")
+
+
+@server.tool(annotations=WRITE)
+def update_plan(hook: Hook | None = None, look: Look | None = None, format: Format | None = None, bible: list[Entry] | None = None,
+                beats: list[Beat] | None = None, pages: list[PlannedPage] | None = None, notes: list[Note] | None = None,
+                beat_order: list[str] | None = None, page_order: list[str] | None = None) -> dict:
+    """Change the plan. Only what you give changes. An item with an id is changed, an item without one is added.
+
+    Add characters before beats or panels that name them, and beats before pages that use their ids. Nothing is deleted:
+    use cut for beats the book can lose. beat_order and page_order list every id once. Page 1 stands alone and pages 2 and 3
+    face each other, so put reveals on even pages. The author's sketches are never changed.
+    """
+    parts = {"hook": hook, "look": look, "format": format, "bible": bible, "beats": beats, "pages": pages, "notes": notes}
+    plain = {k: [x.model_dump(exclude_none=True) for x in v] if isinstance(v, list) else v.model_dump(exclude_none=True) for k, v in parts.items() if v}
+    return ask("update_plan", **plain, beat_order=beat_order, page_order=page_order)
+
+
+@server.tool(annotations=WRITE)
+def build_planned_page(planned_page: str) -> dict:
+    """Turn one planned page (its id from get_plan) into an editable comic page with layout, lettering and cast. Not drawn yet.
+
+    Later changes to the plan do not change a built page. Use edit_shot for that. Build pages in story order.
+    """
+    return ask("build_planned_page", planned_page=planned_page)
 
 
 @server.tool(annotations=WRITE)

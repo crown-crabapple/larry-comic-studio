@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 ACTIONS = ("studio", "open_project", "create_project", "pages", "add_page", "edit_shot", "render_page", "redraw_shot", "view_page",
-           "add_reference", "view_reference")
+           "add_reference", "view_reference", "get_plan", "update_plan", "build_planned_page")
 LISTENING, SILENT, KEEP = 40, 150, 50        # seconds since a tab asked for work, seconds without news, finished jobs kept
 
 

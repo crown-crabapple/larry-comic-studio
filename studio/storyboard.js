@@ -695,7 +695,7 @@
     const side = sideOf(name,other) || flip[sideOf(other,name)] || (at(name) <= at(other) ? "left" : "right");
     return say(side,name+" is on the "+side+" and is talking. "+other+" is on the "+flip[side]+".");
   }
-  async function preparePages(project, groups, style, rtl, batch, title, makePage, createLocation, progress, rating="PG-13", model="auto") {
+  async function preparePages(project, groups, style, rtl, batch, title, makePage, createLocation, progress, rating="PG-13", model="auto", format) {
     const newPages = [], panels = [];
     const total = groups.reduce((n,g) => n + g.rows.length,0);
     for (const [i,group] of groups.entries()) {
@@ -705,7 +705,7 @@
           storyCast:r.refs, storyRating:rating, storyModel:model, storyPrompt:[style,shot,"Single comic panel, natural poses, faces clear of upper corners, no text or lettering"].filter(Boolean).join("\n")});
         return {...r,id,speaker};
       });
-      const page = makePage(rows,rtl,title ? title+" · "+(i+1) : "Story "+(project.pages.length+1));
+      const page = makePage(rows,rtl,title ? title+" · "+(i+1) : "Story "+(project.pages.length+1),format);
       page.id = "pg"+batch+"_"+i;
       page.storySource = group.source;
       if (title) page.storyChapter = {id:batch,title,number:i+1};
@@ -1022,15 +1022,16 @@
     const line=s=>String(s||"").replace(/\s+/g," ").trim().slice(0,1000);
     const batch=Date.now().toString(36)+crypto.getRandomValues(new Uint16Array(1))[0].toString(36);
     const {panels,newPages}=await preparePages(target,[{rows}],[line(spec.style)||"Western comic",line(spec.notes)].filter(Boolean).join("\n"),
-      !!spec.rtl,batch,"",pages.storyPage,data=>post("/comic/api/empty_location",data),progress||(()=>{}),spec.rating||"PG-13",model);
+      !!spec.rtl,batch,"",pages.storyPage,data=>post("/comic/api/empty_location",data),progress||(()=>{}),spec.rating||"PG-13",model,spec.format);
     await CS.reloadBank();
     if(target!==S.project || S.loading)throw Error("The project changed. Nothing was added.");
     if(line(spec.name))newPages[0].name=line(spec.name).slice(0,80);
+    if(spec.planPage)newPages[0].planPage=spec.planPage;
     target.panels.push(...panels);target.pages.push(...newPages);
     CS.save();
     return newPages[0];
   }
-  window.CSStory={addPage,cast:castList,row:assistantRow,speakerPlan,
+  window.CSStory={addPage,split:planChapter,cast:castList,row:assistantRow,speakerPlan,
     async checkModel(v){await refreshModels();if(v==="saved")throw Error("Choose a render model.");return usable(v);},
     async models(){
       await refreshModels();

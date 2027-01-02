@@ -107,8 +107,16 @@
       next: "Check it with view_reference, then put the name in the cast of a shot." };
   }
 
+  reads.get_plan = () => window.CSPlan.read();
+
   const writes = {
     add_reference: addReference,
+    update_plan: (changes) => window.CSPlan.change(changes),
+    async build_planned_page({ planned_page }, progress) {
+      const page = await window.CSPlan.build(String(planned_page), progress);
+      show(page);
+      return summary(page);
+    },
     async open_project({ project }) {
       need((await CS.api("/comic/api/projects")).some((p) => p.id === project), "Unknown project. Call get_studio for the ids.");
       if (S.project?.id !== project) await CS.openProject(project);
@@ -211,7 +219,7 @@
   box.style.cssText = "border:1px solid #394b60;border-radius:10px;margin:16px 0 0;padding:12px 16px";
   box.innerHTML = `<strong style="font-size:16px">AI assistants (MCP)</strong>
     <label><input type="checkbox" id="asOn"> Let AI apps on this computer work in Comic Studio</label>
-    <p>They can add pages and reference pictures, change storyboard shots, draw them and look at the result in this tab. They cannot delete pages or artwork.
+    <p>They can work on the plan, add pages and reference pictures, change storyboard shots, draw them and look at the result in this tab. They cannot delete pages or artwork.
       What an AI app reads is sent to its provider.</p>
     <output id="asState" role="status"></output>
     <details><summary>Connect an AI app</summary>

@@ -10,6 +10,22 @@ Install this fork **in place of** the upstream custom node using the installatio
 4. **Render** — After appending, render immediately or choose **Edit page**. To resume later, select a page and open **Story to page → Render**. It renders one draft at a time with the configured checkpoint, including characters. It skips shots with layers and keeps lettering editable. **Stop after this shot** pauses between shots. Run again to fill remaining blanks. For manual backgrounds, open each shot in Panel mode, select the plate and review the background prompt before rendering. Use the existing character bank and **Make Panel** for final artwork. The page displays finished panel layers. Review bubble sizes, font support and tails before printing.
 5. Select a page, reopen **Story to page → Render** and choose **Print / PDF** or **Two panels per sheet**. Use the browser's Save as PDF destination. This prints the current page or crops its frames in order. Use native export first to refresh any stale B&W conversions.
 
+### Plan the book first
+
+**Plan** in the top bar holds the work that comes before final art. Each project has one plan. It saves as you type, has its own **Undo**, and is never changed by edits to the artwork. Restart ComfyUI once after installing this version.
+
+1. **Story** covers the logline, premise, theme, conflict and a beat sheet. Start from a story structure or add beats one at a time, reorder them, cut without losing them and share out the page count. Mark each beat as being about the theme or about a character's arc. **Alternate theme and characters** fills in the ones you left open, in turns.
+2. **Visual bible** holds characters, props and settings with the look every shot should repeat, and tests for silhouette and expressions. Link an entry to a saved asset, or upload its pictures. Collect mood pictures here and take a palette from them.
+3. **Format & script** sets trim size, page count, resolution and reading direction, and how you like to script: thumbnails first, scenes and dialogue first, or panel by panel. Panel by panel offers the script as a text file for an artist.
+4. **Thumbnails** lays out the whole book as facing pages. Sketch on a page with a mouse or pen, set its panels, balloons and notes, and mark page-turn reveals. **Read through** turns the pages on screen. **Print to fold and staple** makes a paper dummy: print on both sides and flip on the short edge.
+5. **Review** has gates for the outline, the thumbnails and the rough art, feedback notes, and checks for pacing and missing parts. A gate shows **Changed since review** when its part changes. The checks are rules of thumb.
+
+**Build this page** adds a planned page to the project as an editable page with its layout, lettering and cast. Nothing is drawn yet. Entries with pictures join the cast of every shot that names them. Entries without pictures add their look in words. Built pages and the plan are separate from then on.
+
+**Bring in from Larry** reads scene titles into the beat sheet and codex entries into the visual bible, using the read-only connection. The text of a scene is fetched only when you ask for it. Nothing is written back. Larry's story plan, such as its logline and theme question, has no import button. An AI app connected to both can copy it over.
+
+Plans are stored in `user/comic_bank/projects/plans`, mood pictures in `input/larry_plan`. Copy both when you move a project. Deleting a project moves its plan to a `_trash` folder there.
+
 ### Choose the artwork model
 
 Open **Story to page → Cast & style → Render model**. New stories start on **FLUX.2 Klein 4B** when its files are installed, otherwise on the project default. Shots already on a page keep their saved model. The project default follows the checkpoint configured in the bank. Select a filename to pin a particular installed checkpoint to the new shots, or choose **Qwen Image Edit 2511 · blank canvas** for an experimental illustration from a white canvas. The Qwen option requires the GGUF loader, edit weights, encoder, VAE and four-step Lightning adapter. Shots with checked cast images use FLUX.2 Klein if you chose it, otherwise Qwen. Uncheck them in Storyboard to use a checkpoint for that shot.
@@ -90,7 +106,7 @@ Workflows that need missing nodes or model files are listed with the reason. Wor
 2. Open **Connect an AI app**, copy the settings into the app's MCP configuration and restart the app. The settings include ComfyUI's own MCP server when it is installed, so the same assistant can build a workflow and then use it for comic pages.
 3. Keep Comic Studio open. The assistant works in that tab, and you see each change.
 
-An assistant can open and create projects, add pages, change storyboard shots and lettering, draw and redraw shots, look at pages, add and check reference pictures, and save new workflows. Give it the full path of a PNG, JPEG or WebP file on this computer, for example "add C:\\Art\\mara.png as the character Mara, it is a character sheet". It has no tool to delete pages or artwork, or to replace a saved workflow. A redrawn shot keeps its earlier picture as a hidden layer. It cannot change anything while you have a window such as the storyboard open. What the assistant reads goes to its AI provider. The link only accepts requests from this computer. Any program on this computer can use it while access is on.
+An assistant can open and create projects, add pages, change storyboard shots and lettering, draw and redraw shots, look at pages, read and fill in the plan and build planned pages, add and check reference pictures, and save new workflows. Give it the full path of a PNG, JPEG or WebP file on this computer, for example "add C:\\Art\\mara.png as the character Mara, it is a character sheet". It has no tool to delete pages or artwork, or to replace a saved workflow. A redrawn shot keeps its earlier picture as a hidden layer. It cannot change anything while you have a window such as the storyboard open. What the assistant reads goes to its AI provider. The link only accepts requests from this computer. Any program on this computer can use it while access is on.
 
 If ComfyUI uses another port, set `LARRY_COMIC_URL` in the app's MCP settings, for example `http://127.0.0.1:8000`.
 
