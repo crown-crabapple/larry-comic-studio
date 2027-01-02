@@ -181,7 +181,7 @@
       if (all.some((a) => a.kind === kind && same(a.name, name))) throw Error(`"${name}" already exists. Add the pictures to it, or choose another name.`);
       const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || kind, ids = all.filter((a) => a.kind === kind).map((a) => a.id);
       let id = base; for (let n = 2; ids.includes(id); n++) id = base + "_" + n;
-      asset.id = (await json("PUT", `/comic/api/asset/${kind}`, { id, name, picks: [], wear: [], extra_tags: "", extra_neg: "", notes: "", ...(kind === "character" ? { height_m: 1.7, base_layer: true } : {}) })).id;
+      asset.id = (await json("PUT", `/comic/api/asset/${kind}`, { id, name, picks: [], wear: [], extra_tags: "", extra_neg: "", notes: "", ...(kind === "character" ? { height_m: 1.7 } : {}) })).id;
     }
     let n = 0;
     for (const j of jobs) {

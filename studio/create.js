@@ -83,7 +83,7 @@
   function newDraft(kind) {
     C.kind = kind || C.kind;
     C.draft = { kind: C.kind, name: "", picks: [], wear: [], extra_tags: "", extra_neg: "", notes: "",
-      ...(C.kind === "character" ? { height_m: 1.7, base_layer: true } : {}) };
+      ...(C.kind === "character" ? { height_m: 1.7 } : {}) };
     C.dom = C.kinds[C.kind][0]; C.dirty = false; C.prompt = null; refreshPrompt();
   }
   const picked = (d, id) => C.draft.picks.find((p) => p.d === d && p.id === id);
@@ -351,7 +351,7 @@
       ${C.kind === "location" ? `<div class="row"><span>Aspect</span><select id="crAspect">${["portrait", "landscape", "square", "wide", "tall"].map((x) =>
         `<option ${x === (D.aspect || "portrait") ? "selected" : ""}>${x}</option>`).join("")}</select></div>` : ""}
       ${isChar ? `<div class="row"><span>Height</span><span><input class="num" inputmode="decimal" step="0.01" id="crH" value="${D.height_m || 1.7}"> m</span></div>
-        <div class="row"><span>Base layer</span><label class="chk"><input type="checkbox" id="crBase" ${D.base_layer !== false ? "checked" : ""}> plain underwear when nothing is worn</label></div>` : ""}
+        <div class="row"><span>Safeguard</span><label class="chk" title="Keeps renders clothed when no outfit is chosen. Always on for a character described as under 18."><input type="checkbox" id="crNoNudity" ${D.no_nudity !== false ? "checked" : ""}> No nudity</label></div>` : ""}
       <h4>Chosen options</h4>
       ${Object.keys(byDom).length ? Object.entries(byDom).map(([d, ps]) => `<div class="cr-chips"><span class="dl">${DOM_LABEL[d] || d}</span>${ps.map((p) => {
         const e = C.idx[d] && C.idx[d][p.id]; const n = e ? e.n : { label: p.id };
@@ -377,7 +377,7 @@
     if ($("crAspect")) $("crAspect").onchange = upd((t) => (D.aspect = t.value));
     if ($("crColor")) $("crColor").onchange = upd((t) => (D.color = t.value));
     if ($("crH")) $("crH").onchange = upd((t) => (D.height_m = Math.max(0.3, +t.value || 1.7)));
-    if ($("crBase")) $("crBase").onchange = upd((t) => (D.base_layer = t.checked));
+    if ($("crNoNudity")) $("crNoNudity").onchange = upd((t) => (D.no_nudity = t.checked));
     $("crTags").onchange = upd((t) => (D.extra_tags = t.value));
     $("crNeg").onchange = upd((t) => (D.extra_neg = t.value));
     $("crNotes").onchange = upd((t) => (D.notes = t.value));

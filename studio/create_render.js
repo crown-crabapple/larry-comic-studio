@@ -361,7 +361,7 @@
           ${k === "character" ? `<label class="cr-switch" title="${D.id ? "On: Panel mode lists this character (kept in step when you save). Off: removed from Panel mode." : "Save the character first"}">
             <input type="checkbox" id="crExport" ${D.in_panels ? "checked" : ""} ${D.id ? "" : "disabled"}><span class="knob"></span>Use in panels</label>` : ""}</div>
         ${Object.entries(C.jobs).map(([m, j]) => `<div class="note" id="crJob_${m}">${esc(j.msg)}</div>`).join("")}
-        <p class="note">${k === "character" ? "Full body uses the standing guide pose; In this pose uses the Pose above; left/right details are painted into that limb afterwards. Characters wear a plain base layer until clothing is added (switch: Quick edit > Details > Base layer)." :
+        <p class="note">${k === "character" ? "Full body uses the standing guide pose; In this pose uses the Pose above; left/right details are painted into that limb afterwards. With no outfit chosen, the prompt names no clothes: uploaded pictures keep theirs, otherwise the model decides." :
           k === "clothing" ? "Worn = on a plain model; Laid out = the piece alone. Keep the best ones: they become the training set." :
           "Keep the renders you like; they are the references and the training set."}</p>
       ${fresh.length ? `<hr class="cr-sep"><h3 class="cr-refhead">New renders (${fresh.length})<span class="grow"></span>

@@ -310,8 +310,10 @@ Kurogane, Lady Vesper) are visual references for what the options look like when
   the exact tags behind them (e.g. "mature male" / "mature female").
 - **One-sided details**: limbs and markings that can be on one side (a mechanical arm, a tattoo, a scar) offer
   **Right / Both / Left** (the character's own right and left). They are painted onto that limb afterwards (see 16).
-- **Base layer**: characters wear a plain base layer (simple underwear) until clothing is added; it can be switched
-  off in Quick edit.
+- **No outfit**: nothing is added to the prompt until you choose clothing. **Bra**, **Underwear** and **Underwear style**
+  are options in the Outfit step; they are used only where no other clothes cover them.
+- **No nudity**: a switch per character, on by default, that keeps renders clothed when no outfit is chosen. It always
+  stays on for a character described as under 18.
 - **Held weapons**: single held weapons (one katana, one sword…) add "dual wielding" to the negatives so the
   character holds one. Very large items (80 % or more of the character's height) are described as huge/oversized.
 

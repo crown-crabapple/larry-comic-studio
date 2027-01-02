@@ -76,7 +76,8 @@ refused("no longer in Assets", lambda: refs([{"name": "Old", "kind": "item", "as
 
 # the Render buttons of an asset with uploaded pictures
 env.update(_klein_missing=lambda: [], _klein_graph=lambda text, pictures, size, seed, prefix: (text, pictures, size))
-L.index = lambda dom: {"shape": ({}, None), "hourglass": ({"tags": "wide hips"}, "shape"), "tan": ({"tags": "tan"}, None)}
+index, fake_index = L.index, lambda dom: {"shape": ({}, None), "hourglass": ({"tags": "wide hips"}, "shape"), "tan": ({"tags": "tan"}, None)}
+L.index = fake_index
 a = {**L.get_asset("character", "mara"), "kind": "character", "picks": [{"d": "body", "id": "hourglass"}, {"d": "body", "id": "tan"}]}
 a["refs"].append({"file": "body_001.png", "role": "face", "seed": 7})                       # a kept render is never copied
 text, pictures, size = env["asset_in_words"](a, "face")
@@ -84,9 +85,24 @@ assert pictures == ["face_001.png"] and "portrait" in text and "tan" in text and
 text, pictures, size = env["asset_in_words"](a)
 assert pictures == ["body_001.png", "face_001.png"] and "wide hips" in text and size["width"] * size["height"] < 920_000
 plain = L.assemble(env["_face_asset"](a))["pos"]                                             # the same close-up from tags only
-assert "shirt" in plain and not any(w in plain for w in ("hips", "shorts", "barefoot"))
+assert plain == "tan"                                                                       # no outfit: no clothes in the prompt
+assert L.assemble({"kind": "character", "picks": []})["pos"] == "" and L.assemble({"kind": "character", "base_layer": True})["pos"] == ""
+worn = {"kind": "character", "picks": [{"d": "clothing", "id": i} for i in ("sports_bra", "briefs")]}
+L.index = index
+assert L.assemble({**worn, "picks": [{**worn["picks"][0], "color": "navy blue"}, worn["picks"][1]]})["pos"] == "navy blue sports bra, briefs"
+assert "bra" not in L.assemble(env["_face_asset"](worn))["pos"]
+for words in ("12 years old", "a teenage girl", "high school student"):                       # never a child in underwear
+    assert L.assemble({**worn, "extra_tags": words})["pos"] == f"t-shirt, pants, {words}"
+assert L.no_nudity({}) and not L.no_nudity({"no_nudity": False}) and L.no_nudity({"no_nudity": False, "notes": "a teenager"})
+assert not L.is_child({"extra_tags": "blue kidney pin, 35 years old", "notes": "minority owner"})
+L.index = fake_index
 text, pictures, size = env["asset_in_words"]({**a, "refs": a["refs"][-1:]}, "face", style="Watercolor")      # no uploads: words only
-assert pictures == [] and "image 1" not in text and "watercolor" in text and "shirt" in text
+assert pictures == [] and "image 1" not in text and "watercolor" in text and "Dressed in simple everyday clothes" in text
+assert "Dressed in" not in env["asset_in_words"]({**a, "refs": [], "no_nudity": False})[0]
+for who, word in (("female", "woman"), ("male", "man")):                                      # the gender is said in words
+    L.index = lambda dom: {"female": ({"tags": "1girl"}, None), "male": ({"tags": "1boy"}, None)}
+    assert f"Details: {word}" in env["asset_in_words"]({"kind": "character", "picks": [{"d": "body", "id": who}]})[0]
+L.index = fake_index
 assert env["_uploaded"]({"kind": "character", "refs": a["refs"]}) == []                       # an unsaved draft has no folder
 
 # a FLUX turnaround draws each view in its own tall frame: three people on one wide sheet came out short and broad

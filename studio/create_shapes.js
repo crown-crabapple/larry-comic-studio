@@ -216,6 +216,13 @@
         cl += poly(band(19.5, k === "crop" ? 35 : 47), c) + (k === "sleeveless" ? "" : sleeve(c, k === "tee" || k === "crop" ? "short" : "long"));
         if (k === "hoodie") cl += `<path d="M${30 - 7.5} ${HY + 4} A7.5 7.5 0 0 1 ${30 + 7.5} ${HY + 4}" stroke="${c}" stroke-width="2.2" fill="none"/>`;
         if (k === "turtleneck") cl += `<rect x="26.5" y="14.5" width="7" height="5" rx="1" fill="${c}"/>`;
+      } else if (k === "bra" || k === "bandeau") {
+        cl += poly(band(k === "bra" ? 27 : 28, 34), c) + (k === "bra" ? [-1, 1].map((s2) => `<path d="M${30 + s2 * W(p.ch) * 0.55} 27.5 L${30 + s2 * W(p.sh) * 0.5} 20.5" stroke="${c}" stroke-width="1.3"/>`).join("") : "");
+      } else if (k === "briefs" || k === "high_briefs") {
+        const y0 = k === "briefs" ? 49 : 44, wa = W(p.wa + (p.hi - p.wa) * (y0 - 43) / 11), wb = W(p.wa + (p.hi - p.wa) * 9 / 11);      // high-cut legs
+        cl += `<path d="M${30 - wa} ${y0} H${30 + wa} L${30 + wb} 52 Q${30 + p.hi * 0.4} 53.5 31.8 61 H28.2 Q${30 - p.hi * 0.4} 53.5 ${30 - wb} 52 Z" fill="${c}" stroke="${c}" stroke-width=".8" stroke-linejoin="round"/>`;
+      } else if (k === "trunks") {
+        cl += poly(band(49, 56), c) + legs2(c, 60, 0.6);
       } else if (k === "vest") cl += poly(band(20, 46), c) + `<path d="M27 20 L30 28 L33 20" stroke="${opts.color || "#ddd"}" stroke-width="1.4" fill="none"/>`;
       else if (k === "dress" || k === "long_dress" || k === "robe") {
         const y1 = k === "dress" ? 70 : 92; cl += poly(band(19.5, 43), c) + skirt(c, y1, k === "robe" ? 1 : 4);

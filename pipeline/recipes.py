@@ -1496,10 +1496,8 @@ def _face_asset(asset):
         while i in idx and idx[i][1]:
             i = idx[i][1]
         return i
-    a = {**asset, "picks": [x for x in asset.get("picks") or [] if x.get("d") != "body" or top(x.get("id")) in FACE_BODY]}
-    if asset.get("base_layer", True) and not _has_outfit(asset):
-        a.update(base_layer=False, extra_tags=", ".join(filter(None, (asset.get("extra_tags"), "grey crew neck shirt"))))
-    return a
+    return {**asset, "picks": [x for x in asset.get("picks") or [] if (top(x.get("id")) in FACE_BODY if x.get("d") == "body" else
+                                                                       x.get("id") not in LIB.UNDERWEAR_IDS)]}
 
 
 def _uploaded(asset, mode="preview"):
@@ -1568,16 +1566,16 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
              "location": "Keep the same architecture, materials and colors as the place in"}.get(
                  kind, "Keep the same design, materials and colors as in")
     a = _face_asset(asset) if mode == "face" else asset
-    outfit = kind != "character" or _has_outfit(asset) or not found
-    tags = LIB.assemble({**a, "base_layer": False} if not outfit else a)["pos"]
-    if mode == "face" and not outfit:
-        tags = ", ".join(x for x in tags.split(", ") if x != "grey crew neck shirt")
-    tags = ", ".join(x for x in tags.split(", ") if x and x not in ("1girl", "1boy", "solo", "no humans"))
+    outfit = kind != "character" or _has_outfit(a)         # no outfit: the clothes of the pictures, or the model's choice
+    tags = LIB.assemble(a)["pos"]
+    said = {"1girl": "girl", "1boy": "boy"} if LIB.is_child(asset) else {"1girl": "woman", "1boy": "man"}     # tags these models do not read
+    tags = ", ".join(said.get(x, x) for x in tags.split(", ") if x and x not in ("solo", "no humans") and (kind == "character" or x not in said))
     def describe(view, n, same_clothes=False):
         clothes = " The clothes are the same too." if kind == "character" and (not outfit or same_clothes) else ""
         clothes += " Only the pose is different." if posed else ""
         return "\n".join(filter(None, (
             view + ".", n and f"{words} {images(n)}.{clothes}", f"Details: {tags}." if tags else "",
+            "" if outfit or found or not LIB.no_nudity(asset) else "Dressed in simple everyday clothes.",
             "" if kind == "location" else "Plain white background. No text.",
             f"The view fills the entire frame from edge to edge, made as {ASSET_STYLES[style][0]}.")))
     if views:
@@ -1682,7 +1680,7 @@ def asset_render(asset, mode="preview", seed=1, prefix=None, framing=None, fneg=
         model = asset.get("model", "female")
         pos = f"{'1boy, male focus' if model == 'male' else '1girl'}, plain face, {pos}"
     full_pos = ", ".join(x for x in (p["quality_pos"], ASSET_STYLES[style][1], pos, extra, framing) if x)
-    full_neg = ", ".join(x for x in (p["quality_neg"], neg, fneg) if x)
+    full_neg = ", ".join(x for x in (p["quality_neg"], neg, fneg, "nude, nipples" if kind == "character" and LIB.no_nudity(asset) else "") if x)
     G = {
         "set": {"class_type": "ComicPanelSettings", "inputs": {"aspect": "portrait"}},
         "ck": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint or ["set", 0]}},

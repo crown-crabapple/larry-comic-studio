@@ -33,7 +33,7 @@
   st.outfit = st.outfit || {};
   st.outfit.colors = st.outfit.colors || {};
   st.outfit.wear = st.outfit.wear || {};
-  st.meta = st.meta || { base_layer: true };
+  st.meta = st.meta || {};
   st.extra = st.extra || { own: [] };
   if (st.step === "review") st.step = "extra";
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } };
@@ -47,7 +47,21 @@
     ["pink", "#e88ab0"], ["brown", "#6b4a32"]];
   const hexOf = (name) => (COLORS.find(([n]) => n === name) || [])[1];
   const OP = (ids, label, shapes, d) => ({ ids: [].concat(ids), label, shapes, d });
+  const UNDER = { bra: ["full", "top"], under: ["full", "bottom"] };     // covered by these cards
   const OUTFIT = [
+    { key: "bra", title: "Bra", d: "clothing", one: true, color: true, note: "used when no top or full outfit covers it", opts: [
+      OP("bra", "Bra", [["bra", "C#8d9098"]]), OP("sports_bra", "Sports bra", [["bra", "C#8d9098"]]), OP("bralette", "Bralette", [["bra", "C#f2e6ee"]]),
+      OP("strapless_bra", "Strapless bra", [["bandeau", "C#8d9098"]]), OP("bandeau", "Bandeau", [["bandeau", "C#2b2b31"]]),
+      OP("undershirt", "Undershirt", [["sleeveless", "C#ececf2"]])] },
+    { key: "under", title: "Underwear", d: "clothing", one: true, color: true, note: "used when no bottom, dress or full outfit covers it", opts: [
+      OP("briefs", "Briefs", [["briefs", "C#8d9098"]]), OP("high_waist_briefs", "High-waist briefs", [["high_briefs", "C#8d9098"]]),
+      OP("bikini_briefs", "Bikini briefs", [["briefs", "C#2b2b31"]]), OP("boyshorts", "Boyshorts", [["trunks", "C#8d9098"]]),
+      OP("boxer_briefs", "Boxer briefs", [["trunks", "C#2b2b31"]]), OP("boxers", "Boxers", [["short_shorts", "C#3f6fd0"]]),
+      OP("trunks", "Trunks", [["trunks", "C#2a3550"]])] },
+    { key: "understyle", title: "Underwear style", d: "clothing", one: true, note: "for the bra and underwear above", opts: [
+      OP("plain_underwear", "Plain", []), OP("cotton_underwear", "Cotton", []), OP("ribbed_underwear", "Ribbed", []),
+      OP("lace_trimmed_underwear", "Lace-trimmed", []), OP("satin_underwear", "Satin", []), OP("striped_underwear", "Striped", []),
+      OP("polka_dot_underwear", "Polka dot", [])] },
     { key: "full", title: "Full outfits", d: "clothing", one: true, color: true, note: "a whole set; the color goes on its main piece", opts: [
       OP("school_uniform", "School uniform", [["long", "#ececf2"], ["jacket", "C#2a3550"], ["BOTTOM", "#2a3550"], ["necktie", "#b8322e"]]),
       OP("serafuku", "Serafuku", [["long", "#ececf2"], ["sailor", "C#2a3550"], ["pleated", "#2a3550"]]),
@@ -105,6 +119,8 @@
       OP("holding_cup", "Cup", [["held_cup"]]), OP("holding_flower", "Flower", [["held_flower"]]), OP("holding_microphone", "Microphone", [["held_microphone"]]),
       OP("holding_cigarette", "Cigarette", [["held_cigarette"]]), OP("holding_food", "Food", [["held_food"]])] },
   ];
+  const covered = (key) => key === "understyle" ? ["bra", "under"].every((k) => !st.outfit[k] || covered(k))
+    : (UNDER[key] || []).some((k) => st.outfit[k]) || (key === "under" && st.outfit.top === "dress");
   const optKey = (o) => o.ids.join("+");             // unique per option (Sword and Katana both use "holding sword")
   // step 3 data
   const SKIN = { albino: "#f6eeee", pale_skin: "#f1dfd6", tan_3: "#c99a73", dark_skin: "#8a5a3c", very_dark_skin: "#4e3324",
@@ -224,7 +240,7 @@
     if (B.tan && B.tan !== "none") p.push({ d: "body", id: B.tan });
     for (const [id, side] of Object.entries(B.marks)) p.push({ d: "body", id, ...(side && side !== "both" ? { side } : {}) });
     for (const k of st.extra.own) { const [d, id] = k.split(":"); p.push({ d, id }); }
-    for (const c of OUTFIT) for (const k of [].concat(st.outfit[c.key] || [])) {
+    for (const c of OUTFIT) for (const k of covered(c.key) ? [] : [].concat(st.outfit[c.key] || [])) {
       const o = c.opts.find((x) => optKey(x) === k); if (!o) continue;
       o.ids.forEach((id, i) => { const n = T.ix[o.d || c.d][id]; if (!n || !n.tags) return;
         p.push({ d: o.d || c.d, id: n.id, ...(i === 0 && c.color && st.outfit.colors[c.key] ? { color: st.outfit.colors[c.key] } : {}) }); });
@@ -366,7 +382,8 @@
             { sel: cur.includes(optKey(o)), dis: !n, title: n ? o.ids.map((id) => (T.ix[o.d || c.d][id] || {}).tags).filter(Boolean).join(", ") : "not in the option list" }); }));
       const colors = c.color ? `<span class="cn-colors">${COLORS.map(([n, h]) => `<a data-card="${c.key}" data-color="${n}" class="${col === n ? "on" : ""}" title="${n}" style="background:${h}"></a>`).join("")}
         <a data-card="${c.key}" data-color="" class="none ${!col ? "on" : ""}" title="No color tag">&#x2715;</a></span>` : "";
-      return card(++i, c.title, (c.note || (c.one ? "pick one" : "any number")) + colors, tiles.join(""), "cn-outfit");
+      const note = cur.length && covered(c.key) ? (c.key === "understyle" ? "not used: nothing above is showing" : "not used: covered by your other clothes") : c.note || (c.one ? "pick one" : "any number");
+      return card(++i, c.title, note + colors, tiles.join(""), "cn-outfit");
     }).join("");
     return lib + cards;
   }
@@ -417,7 +434,7 @@
         <div class="cn-revsum">${rows}${xrow}</div></div>
       <div class="cn-sidebox"><h4>Save</h4>
         <label class="cn-lbl">Name<input id="cnName" value="${esc(M.name || "")}" placeholder="e.g. Mara Voss"></label>
-        <label class="chk cn-lbl2"><input type="checkbox" id="cnBaseLayer" ${M.base_layer !== false ? "checked" : ""}> plain underwear when no clothing is picked</label>
+        <label class="chk cn-lbl2" title="Keeps renders clothed when no outfit is chosen. Always on for a character described as under 18."><input type="checkbox" id="cnNoNudity" ${M.no_nudity !== false ? "checked" : ""}> No nudity</label>
         <label class="cn-lbl">Notes<input id="cnNotes" value="${esc(M.notes || "")}" placeholder="personality, story role..."></label></div></div>
       <div class="cr-rfoot"><h4>Prompt</h4><div id="cnPrompt" class="cr-prompt"><span class="note">...</span></div>
         <div class="btns"><button class="primary" id="cnSave">Save to Library</button>
@@ -429,7 +446,7 @@
     const M = st.meta, B = st.body;
     const creator = JSON.parse(JSON.stringify({ race: st.race, gender: st.gender, soma: st.soma, comp: st.comp, head: st.head, body: st.body, outfit: st.outfit, extra: st.extra }));
     return { kind: "character", name: M.name, picks: picks(), wear: wearList(), height_m: +(B.hm || BASE_H[st.gender || "other"]).toFixed(2),
-      base_layer: M.base_layer !== false, extra_tags: M.extra_tags || "", extra_neg: M.extra_neg || "", notes: M.notes || "", creator, source: "create" };
+      no_nudity: M.no_nudity !== false, extra_tags: M.extra_tags || "", extra_neg: M.extra_neg || "", notes: M.notes || "", creator, source: "create" };
   }
   async function save() {
     const M = st.meta, msg = $("cnMsg");
@@ -484,14 +501,14 @@
     side.querySelectorAll("[data-goto]").forEach((a) => a.onclick = () => go(a.dataset.goto));
     const M = st.meta;
     $("cnName").oninput = (e) => { M.name = e.target.value; keep(); };
+    $("cnNoNudity").onchange = (e) => { M.no_nudity = e.target.checked; keep(); };
     $("cnNotes").oninput = (e) => { M.notes = e.target.value; keep(); };
-    $("cnBaseLayer").onchange = (e) => { M.base_layer = e.target.checked; keep(); refreshPrompt(); };
     $("cnSave").onclick = save;
     if ($("cnOpen")) $("cnOpen").onclick = openInLibrary;
     $("cnNew").onclick = () => { if (!confirm("Clear every step and start a new character? (Saved characters stay in the Library.)")) return;
       if (window.CSCreateNew) window.CSCreateNew.clearEditing();
       for (const k of Object.keys(st)) delete st[k];
-      Object.assign(st, { step: "base", head: {}, body: { marks: {} }, outfit: { colors: {}, wear: {} }, meta: { base_layer: true }, extra: { own: [] } }); keep(); draw(); };
+      Object.assign(st, { step: "base", head: {}, body: { marks: {} }, outfit: { colors: {}, wear: {} }, meta: {}, extra: { own: [] } }); keep(); draw(); };
   }
   function go(step) { st.step = step; keep(); draw(); main.scrollTop = 0; }
   function draw() {
@@ -568,7 +585,7 @@
       if (!p.length && !wearList().length) { el.innerHTML = `<span class="note">Pick options to see the tags.</span>`; return; }
       try {
         const r = await fetch("/comic/api/asset_prompt", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ kind: "character", picks: p, wear: wearList(), base_layer: st.meta.base_layer !== false,
+          body: JSON.stringify({ kind: "character", picks: p, wear: wearList(), notes: st.meta.notes || "",
             extra_tags: st.meta.extra_tags || "", extra_neg: st.meta.extra_neg || "" }) }).then((x) => x.json());
         const hm = st.body.hm || (st.gender && BASE_H[st.gender]);
         el.innerHTML = `<div><span class="dl">+</span>${esc(r.pos)}</div>${r.neg ? `<div><span class="dl">&minus;</span>${esc(r.neg)}</div>` : ""}` +
@@ -591,7 +608,7 @@
       Object.assign(st, { step: "base", race: c.race, gender: c.gender, soma: OLD_FRAME[c.soma] || c.soma, comp: c.comp, head: c.head || {},
         body: c.body || { marks: {} }, outfit: c.outfit || { colors: {}, wear: {} }, extra: c.extra || { own: [] },
         meta: { name: a.name, notes: a.notes || "", extra_tags: a.extra_tags || "", extra_neg: a.extra_neg || "",
-          base_layer: a.base_layer !== false, savedId: a.id, savedName: a.name } });
+          no_nudity: a.no_nudity !== false, savedId: a.id, savedName: a.name } });
       st.body.marks = st.body.marks || {}; st.outfit.colors = st.outfit.colors || {}; st.outfit.wear = st.outfit.wear || {};
       if (a.height_m) st.body.hm = a.height_m;
       if (!st.race && st.gender) st.race = "human";       // saved before races existed: Human adds no tags

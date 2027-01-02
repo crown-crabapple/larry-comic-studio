@@ -28,24 +28,40 @@ KINDS = {  # asset kind -> option domains shown in the creator (in prompt order)
     "creature": ["creatures"],
 }
 WEARABLE = ("clothing", "accessory", "item")     # assets a character can wear / carry
-# what a character wears when nothing else is chosen: plain and sporty, so clothing renders/trains cleanly over it
-BASE_LAYER = {"female": ["grey sports bra", "grey bike shorts", "barefoot"], "male": ["topless male", "black boxer briefs", "barefoot"]}
-BASE_NEG = {"female": ["shirt", "jacket", "dress", "skirt"], "male": ["shirt", "t-shirt", "jacket", "pants"]}
-BASE_LAYER["other"] = ["grey tank top", "grey bike shorts", "barefoot"]
-BASE_NEG["other"] = ["jacket", "dress", "skirt", "pants"]
+# Larry Comic Studio, 2027-01-01. Underwear for the clothing options. The generated list has none, and an installed list is
+# never overwritten, so these join it when it is read.
+def _wear(group, label, slot, rows):
+    return {"id": group, "label": label, "slot": slot, "source": "larry",
+            "children": [{"id": i, "label": n, "tags": t, "slot": slot, "source": "larry"} for i, n, t in rows]}
 
 
-def base_layer(a):
-    """The base layer for a character, fitted to its race's lower body (body.yaml race field "lower"): a fish / snake
-    tail or a horse body gets the top only, bird legs no "barefoot"."""
-    pos, idx = BASE_LAYER[gender_of(a)], index("body")
-    lower = next((idx[p["id"]][0].get("lower") for p in a.get("picks") or [] if p.get("d") == "body" and p.get("id") in idx
-                  and idx[p["id"]][0].get("lower")), None)
-    if lower in ("tail", "horse"):
-        return pos[:1]
-    if lower == "bird":
-        return [t for t in pos if t != "barefoot"]
-    return pos
+UNDERWEAR = [
+    _wear("bras", "Bras", "torso", [
+        ("bra", "Bra", "bra"), ("sports_bra", "Sports bra", "sports bra"), ("bralette", "Bralette", "bralette"),
+        ("strapless_bra", "Strapless bra", "strapless bra"), ("bandeau", "Bandeau", "bandeau"), ("undershirt", "Undershirt", "undershirt")]),
+    _wear("underwear", "Underwear", "legs", [
+        ("briefs", "Briefs", "briefs"), ("high_waist_briefs", "High-waist briefs", "high-waist briefs"),
+        ("bikini_briefs", "Bikini briefs", "bikini briefs"), ("boyshorts", "Boyshorts", "boyshorts"),
+        ("boxer_briefs", "Boxer briefs", "boxer briefs"), ("boxers", "Boxers", "boxers"), ("trunks", "Trunks", "trunks underwear")]),
+    _wear("underwear_style", "Underwear style", "other", [
+        ("plain_underwear", "Plain", "plain underwear"), ("cotton_underwear", "Cotton", "cotton underwear"),
+        ("ribbed_underwear", "Ribbed", "ribbed underwear"), ("lace_trimmed_underwear", "Lace-trimmed", "lace-trimmed underwear"),
+        ("satin_underwear", "Satin", "satin underwear"), ("striped_underwear", "Striped", "striped underwear"),
+        ("polka_dot_underwear", "Polka dot", "polka dot underwear")]),
+]
+UNDERWEAR_IDS = {n["id"] for g in UNDERWEAR for n in g["children"]}
+# a character described as a child never gets underwear, and is dressed when no clothes are chosen
+_CHILD = re.compile(r"\b(child(ren)?|kids?|toddler|infant|pre-?teens?|teen(age[dr]?)?s?|under-?age|minor|loli|shota|(little|young) (girl|boy)|"
+                    r"(high|middle|elementary|primary) school(er)?|(1[0-7]|[1-9])[ -]?(years?[ -]?old|y/?o))\b", re.I)
+
+
+def is_child(a):
+    return bool(_CHILD.search(f"{a.get('extra_tags') or ''} {a.get('notes') or ''}"))
+
+
+def no_nudity(a):
+    """The "No nudity" switch of a character: on unless the author turned it off, and always on for a child."""
+    return a.get("no_nudity") is not False or is_child(a)
 
 
 def gender_of(a):
@@ -99,6 +115,14 @@ def tree(dom, include_hidden=False):
         return _cache[key]
     t = _yload(paths[0], {"id": dom, "label": dom.capitalize(), "nodes": []})
     o = overlay(dom)
+    if dom == "clothing":
+        def ids(ns):
+            return {i for n in ns for i in (n["id"], *ids(n.get("children") or []))}
+        have = ids(t["nodes"])
+        for g in copy.deepcopy(UNDERWEAR):
+            g["children"] = [n for n in g["children"] if n["id"] not in have]
+            if g["children"] and g["id"] not in have:
+                t["nodes"].append(g)
     idx = {}
 
     def walk(ns, parent):
@@ -327,6 +351,9 @@ def assemble(a, depth=0):
     also wear other assets ([{kind, id}]): their own prompt, or their trigger word + LoRA if trained."""
     pos, neg, nat, sides, loras = [], [], [], [], []
     picks = a.get("picks") or []
+    child = a.get("kind") == "character" and is_child(a)
+    if child:
+        picks = [p for p in picks if not (p["d"] == "clothing" and p["id"] in UNDERWEAR_IDS)]
     order = {d: i for i, d in enumerate(KINDS.get(a.get("kind"), DOMAINS))}
     idx = {}
     for d in {p["d"] for p in picks}:
@@ -361,10 +388,8 @@ def assemble(a, depth=0):
         if n.get("natural"):
             nat.append(n["natural"])
     if a.get("kind") == "character" and depth == 0:
-        if a.get("base_layer", True) and not any(w.get("kind") == "clothing" for w in a.get("wear") or []) and \
-                not any(p["d"] == "clothing" for p in picks):
-            pos += base_layer(a)                       # neutral base layer (switchable per character)
-            neg += BASE_NEG[g]
+        if child and not any(w.get("kind") == "clothing" for w in a.get("wear") or []) and not any(p["d"] == "clothing" for p in picks):
+            pos += ["t-shirt", "pants"]
         for w in a.get("wear") or []:
             try:
                 wa = get_asset(w["kind"], w["id"])
@@ -505,17 +530,17 @@ def export_character(aid):
         backup = os.path.join(cdir, "character.original.yaml")
         if not os.path.isfile(backup):
             shutil.copy2(cfile, backup)
-    ident = assemble(dict(a, picks=[p for p in a.get("picks") or [] if p["d"] in IDENTITY_DOMAINS], wear=[],
-                          base_layer=False))
+    ident = assemble(dict(a, picks=[p for p in a.get("picks") or [] if p["d"] in IDENTITY_DOMAINS], wear=[]))
     dress = assemble({"kind": "character", "picks": [p for p in a.get("picks") or [] if p["d"] == "clothing"],
-                      "wear": [w for w in a.get("wear") or [] if w["kind"] in ("clothing", "accessory")], "base_layer": False})
+                      "wear": [w for w in a.get("wear") or [] if w["kind"] in ("clothing", "accessory")],
+                      "extra_tags": "", "notes": a.get("notes") if is_child(a) else ""})
     items = assemble({"kind": "character", "picks": [p for p in a.get("picks") or [] if p["d"] == "items"],
-                      "wear": [w for w in a.get("wear") or [] if w["kind"] == "item"], "base_layer": False})
+                      "wear": [w for w in a.get("wear") or [] if w["kind"] == "item"]})
     named = {k: _clean_outfit(o) for k, o in (a.get("outfits") or {}).items() if k and isinstance(o, dict)}
     outfits = {}
     if dress["pos"] or items["pos"] or not named:
-        outfit_tags = dress["pos"] or (", ".join(base_layer(a)) if a.get("base_layer", True) else "")
-        outfits["creator"] = {"tags": ", ".join(x for x in (outfit_tags, items["pos"]) if x), "negative": dress["neg"], "colors": {}}
+        outfits["creator"] = {"tags": ", ".join(x for x in (dress["pos"], items["pos"]) if x),
+                              "negative": ", ".join(x for x in (dress["neg"], "nude, nipples" if no_nudity(a) else "") if x), "colors": {}}
     outfits.update(named)
     order = list(outfits)
     if a.get("default_outfit") in outfits:                     # the first outfit of the variant is the default
@@ -609,7 +634,7 @@ def import_bank_character(cid, overwrite=False):
     vl = v.get("lora") or {}
     order = list(v.get("outfits") or []) or list(c.get("outfits") or {})
     a = {
-        "id": cid, "name": c.get("name") or cid, "height_m": idt.get("height_m") or 1.7, "base_layer": False,
+        "id": cid, "name": c.get("name") or cid, "height_m": idt.get("height_m") or 1.7,
         "picks": picks, "wear": [], "extra_tags": ", ".join(extra), "extra_neg": idt.get("negative") or "",
         "identity_natural": idt.get("natural") or "", "detailer_tags": (c.get("detailer") or {}).get("tags") or "",
         "outfits": {k: _clean_outfit(o) for k, o in (c.get("outfits") or {}).items()},
