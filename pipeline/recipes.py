@@ -1462,6 +1462,9 @@ ASSET_VIEWS = {
     ("clothing", "flat"): "The clothing alone on a hanger, nobody wearing it",
     ("location", "preview"): "A wide view of the place, nobody in it",
 }
+# FLUX.2 Klein draws the turnaround one view at a time. Three people on one wide sheet come out short and broad.
+TURNAROUND_VIEWS = ("straight from the front", "exactly from the side, in profile",
+                    "straight from behind, with the back of the head and the back visible")
 # style -> (words for models that read sentences, tags for checkpoints). The names match the storyboard's list.
 ASSET_STYLES = {
     "": ("comic book artwork with clean ink lines", ""),
@@ -1510,6 +1513,10 @@ def _uploaded(asset, mode="preview"):
     folder = os.path.join(LIB._apath(kind, aid), "refs")
     found = [(os.path.join(folder, f), what) for f, what in LIB.story_pictures({**asset, "kind": kind, "refs": refs})
              if _re.fullmatch(r"[\w.-]+", f) and os.path.isfile(os.path.join(folder, f))]
+    if kind == "character" and mode == "turnaround":       # every saved side: the model finds the one it needs
+        main = [x[0] for x in found]
+        found += [(p, "body") for p in (os.path.join(folder, r["file"]) for r in refs if r.get("role") == "body"
+                                        and _re.fullmatch(r"[\w.-]+", r["file"])) if p not in main and os.path.isfile(p)][:3]
     if kind == "character" and mode == "face":             # a second picture with the whole body pulls the view back
         found = [x for x in found if x[1] == "face"] or found[:1]
     return found
@@ -1520,7 +1527,8 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
     pictures when there are any."""
     import library as LIB
     kind, aid = asset.get("kind", "character"), asset.get("id")
-    found, flow = _uploaded(asset, mode), None
+    views = kind == "character" and mode == "turnaround" and model == "klein"
+    found, flow = _uploaded(asset, mode if views or mode != "turnaround" else "preview"), None
     if model == "klein" and _klein_missing():
         raise ValueError("FLUX.2 Klein is missing " + ", ".join(_klein_missing()))
     if model == "qwen":
@@ -1532,7 +1540,8 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
         except W.WorkflowError as e:
             raise ValueError(f'Workflow "{model[9:]}" {e}.') from e
         found = found[:len(flow["references"])]
-    where = " and ".join(f"image {i + 1}" for i in range(len(found)))
+    def images(n):
+        return " and ".join(f"image {i + 1}" for i in range(n))
     words = {"character": "Keep the same face, hair, skin and build as the person in",
              "creature": "Keep the same shape, markings and colors as the creature in",
              "location": "Keep the same architecture, materials and colors as the place in"}.get(
@@ -1543,12 +1552,21 @@ def asset_in_words(asset, mode="preview", seed=1, prefix=None, model="klein", st
     if mode == "face" and not outfit:
         tags = ", ".join(x for x in tags.split(", ") if x != "grey crew neck shirt")
     tags = ", ".join(x for x in tags.split(", ") if x and x not in ("1girl", "1boy", "solo", "no humans"))
-    view = ASSET_VIEWS.get((kind, mode), "The object alone, shown whole")
-    text = "\n".join(filter(None, (
-        view + ".", found and f"{words} {where}." + (" The clothes are the same too." if kind == "character" and not outfit else ""),
-        f"Details: {tags}." if tags else "",
-        "" if kind == "location" else "Plain white background. No text.",
-        f"The view fills the entire frame from edge to edge, made as {ASSET_STYLES[style][0]}.")))
+    def describe(view, n, same_clothes=False):
+        clothes = " The clothes are the same too." if kind == "character" and (not outfit or same_clothes) else ""
+        return "\n".join(filter(None, (
+            view + ".", n and f"{words} {images(n)}.{clothes}", f"Details: {tags}." if tags else "",
+            "" if kind == "location" else "Plain white background. No text.",
+            f"The view fills the entire frame from edge to edge, made as {ASSET_STYLES[style][0]}.")))
+    if views:
+        bodies = [_cast_copy(p) for p, what in found if what != "face"]
+        faces = [_cast_copy(p) for p, what in found if what == "face"]
+        front, around = (bodies[:1] + faces)[:2], bodies or faces
+        whole = ASSET_VIEWS[("character", "preview")]
+        texts = [describe(f"{whole}, seen {seen}", len(front) if not i else len(around) + 1, i > 0)
+                 for i, seen in enumerate(TURNAROUND_VIEWS)]
+        return _klein_turnaround(texts, front, around, seed, prefix or f"comic_studio/assets/{kind}_{aid or 'draft'}_{mode}")
+    text = describe(ASSET_VIEWS.get((kind, mode), "The object alone, shown whole"), len(found))
     f = ASSET_FRAMING.get((kind, mode)) or ASSET_FRAMING[(kind, "preview")]
     w, h = (1536, 1024) if mode == "turnaround" else f[2:4]
     if kind == "location":
@@ -2238,6 +2256,46 @@ def _klein_graph(text, pictures, size, seed, prefix):
         "decode": node("VAEDecode", samples=["sample", 0], vae=["vae", 0]),
         "out": node("SaveImage", images=["decode", 0], filename_prefix=prefix),
     })
+    return {"prompt": G, "output_node": "out"}
+
+
+def _klein_turnaround(texts, front, around, seed, prefix, size=(480, 960)):
+    """Front, side and back, each in its own tall frame, joined side by side. The side and back also see the finished
+    front, so the clothes match when there are no pictures to copy."""
+    def node(kind, **inputs):
+        return {"class_type": kind, "inputs": inputs}
+
+    G, sheet = {}, None
+    size = dict(zip(("width", "height"), size))
+    for v, text in enumerate(texts):
+        part = _klein_graph(text, [], size, seed, prefix)["prompt"]
+        for k in ("model", "clip", "vae", "noise", "sampler", "sigmas", "latent"):
+            G.setdefault(k, part[k])
+        pos, neg = f"positive{v}", f"negative{v}"
+        G[pos], G[neg] = part["positive"], node("ConditioningZeroOut", conditioning=[pos, 0])
+        latents = []
+        for picture in front if v == 0 else around:
+            i = next((k[5:] for k, n in G.items() if k.startswith("image") and n["inputs"]["image"] == picture), None)
+            if i is None:
+                i = sum(k.startswith("image") for k in G)
+                G[f"image{i}"] = node("LoadImage", image=picture)
+                G[f"scaled{i}"] = node("ImageScaleToTotalPixels", image=[f"image{i}", 0], upscale_method="area",
+                                       megapixels=0.4, resolution_steps=1)
+                G[f"encoded{i}"] = node("VAEEncode", pixels=[f"scaled{i}", 0], vae=["vae", 0])
+            latents.append(f"encoded{i}")
+        for j, latent in enumerate(latents + (["sample0"] if v else [])):
+            G[f"pos{v}_{j}"] = node("ReferenceLatent", conditioning=[pos, 0], latent=[latent, 0])
+            G[f"neg{v}_{j}"] = node("ReferenceLatent", conditioning=[neg, 0], latent=[latent, 0])
+            pos, neg = f"pos{v}_{j}", f"neg{v}_{j}"
+        G[f"guider{v}"] = node("CFGGuider", model=["model", 0], positive=[pos, 0], negative=[neg, 0], cfg=1.0)
+        G[f"sample{v}"] = node("SamplerCustomAdvanced", noise=["noise", 0], guider=[f"guider{v}", 0], sampler=["sampler", 0],
+                               sigmas=["sigmas", 0], latent_image=["latent", 0])
+        G[f"decode{v}"] = node("VAEDecode", samples=[f"sample{v}", 0], vae=["vae", 0])
+        if sheet:
+            G[f"join{v}"] = node("ImageStitch", image1=[sheet, 0], image2=[f"decode{v}", 0], direction="right",
+                                 match_image_size=False, spacing_width=0, spacing_color="white")
+        sheet = f"join{v}" if sheet else f"decode{v}"
+    G["out"] = node("SaveImage", images=[sheet, 0], filename_prefix=prefix)
     return {"prompt": G, "output_node": "out"}
 
 

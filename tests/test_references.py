@@ -56,8 +56,8 @@ assert len(L.get_asset("item", "flask")["refs"]) == 1
 import ast, json, re
 tree = ast.parse((root / "pipeline" / "recipes.py").read_text(encoding="utf-8"))
 tree.body = [n for n in tree.body if getattr(n, "name", None) in ("_story_asset", "_story_refs", "_story_cast_list", "_face_asset", "_has_outfit",
-                                                                       "asset_in_words", "_uploaded")
-             or getattr(getattr(n, "targets", [None])[0], "id", None) in ("ASSET_VIEWS", "ASSET_STYLES", "FACE_BODY", "ASSET_FRAMING", "LOCATION_ASPECT")]
+                                                                       "asset_in_words", "_uploaded", "_klein_turnaround")
+             or getattr(getattr(n, "targets", [None])[0], "id", None) in ("ASSET_VIEWS", "ASSET_STYLES", "FACE_BODY", "TURNAROUND_VIEWS", "ASSET_FRAMING", "LOCATION_ASPECT")]
 env = {"os": os, "_re": re, "_cast_copy": os.path.basename, "_story_image": lambda ref, bank: ref["file"]}
 exec(compile(tree, "recipes.py", "exec"), env)
 refs, mara, flask, leo = env["_story_refs"], {"name": "Mara", "kind": "character", "asset": "mara"}, \
@@ -88,6 +88,28 @@ assert "shirt" in plain and not any(w in plain for w in ("hips", "shorts", "bare
 text, pictures, size = env["asset_in_words"]({**a, "refs": a["refs"][-1:]}, "face", style="Watercolor")      # no uploads: words only
 assert pictures == [] and "image 1" not in text and "watercolor" in text and "shirt" in text
 assert env["_uploaded"]({"kind": "character", "refs": a["refs"]}) == []                       # an unsaved draft has no folder
+
+# a FLUX turnaround draws each view in its own tall frame: three people on one wide sheet came out short and broad
+env["_klein_graph"] = lambda text, pictures, size, seed, prefix: {"prompt": {
+    **{k: {"class_type": k, "inputs": {}} for k in ("model", "clip", "vae", "noise", "sampler", "sigmas")},
+    "positive": {"class_type": "CLIPTextEncode", "inputs": {"text": text}}, "latent": {"class_type": "latent", "inputs": dict(size)}}}
+b = {**L.get_asset("character", "mara"), "kind": "character"}
+b["refs"].append({"file": "body_001.png", "role": "body", "seed": 7})
+bodies = [r["file"] for r in b["refs"] if r["role"] == "body" and r.get("seed") is None]
+assert len(bodies) == 2
+for asset, count in ((b, 3), ({**b, "refs": []}, 0)):                                         # with uploads, and from words only
+    G = env["asset_in_words"](asset, "turnaround")["prompt"]
+    assert all(link[0] in G for n in G.values() for link in n["inputs"].values() if isinstance(link, list))
+    assert G["latent"]["inputs"]["height"] == 2 * G["latent"]["inputs"]["width"]
+    assert sum(n["class_type"] == "LoadImage" for n in G.values()) == count                   # each picture is loaded once
+    seen = [G[f"positive{i}"]["inputs"]["text"] for i in range(3)]
+    assert "from the front" in seen[0] and "in profile" in seen[1] and "from behind" in seen[2]
+    assert ("image 1" in seen[0]) == bool(count) and all("image 1" in t and "clothes are the same" in t for t in seen[1:])
+    latents = lambda v: [n["inputs"]["latent"][0] for k, n in G.items() if k.startswith(f"pos{v}_")]
+    assert "sample0" not in latents(0) and latents(1)[-1] == latents(2)[-1] == "sample0"
+    assert all(f"image {len(latents(v))}" in seen[v] and f"image {len(latents(v)) + 1}" not in seen[v] for v in (1, 2))
+text, pictures, size = (env.update(_klein_graph=lambda text, pictures, size, seed, prefix: (text, pictures, size)), env["asset_in_words"](a))[1]
+assert pictures == ["body_001.png", "face_001.png"]                                            # other renders keep two pictures
 js = [(root / "studio" / f).read_text(encoding="utf-8") for f in ("create_render.js", "storyboard.js")]
 assert json.loads(re.search(r"const STYLES = (\[.*?\]);", js[0])[1]) == list(env["ASSET_STYLES"])
 assert set(json.loads(re.search(r'options\("style", (\[.*?\])', js[1])[1])) < set(env["ASSET_STYLES"])
